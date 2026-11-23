@@ -192,7 +192,6 @@ theorem wf_updateGlobalConfig {d : Deployment} {s s' : State} {tx : TxEnv}
     · subst hka'; rw [hkey] at hd; cases hd
     · rw [hk k hka'] at ho hd; exact wf.nullifiers k b ⟨ho, hd⟩
 
-
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 /-- Every successful `transact` keeps `WellFormed`.
     Needs that Poseidon of canonical inputs is canonical (`HashesAgree.poseidon`): the two
@@ -319,7 +318,6 @@ theorem wf_transact {d : Deployment} {s s' : State} {tx : TxEnv}
       · exact ⟨_, hvalid.nullifier1.1⟩
     obtain ⟨e1, e2⟩ := back k ht hn
     exact wf.nullifiers k b ⟨e1 ▸ ho, e2 ▸ hd⟩
-
 
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 /-- `init_tree` stores the zero hash of height 26 in slot 0 and keeps the other slots: if the
@@ -463,7 +461,6 @@ theorem adminInitialize_ok {H : zkcash_core.merkle_tree.Hasher Unit}
   obtain ⟨-, rfl⟩ := e
   refine ⟨⟨?_, ?_, ?_⟩, ?_⟩ <;> simp [zkcash_core.admin.MERKLE_TREE_HEIGHT, zkcash_core.admin.ROOT_HISTORY_SIZE]
 
-
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 /-- `initialize` keeps `WellFormed` (it creates the tree, pool and config at their canonical
     addresses, with the fixed tree shape and rates 0, 25, 500). -/
@@ -602,7 +599,6 @@ theorem wf_initialize {d : Deployment} {s s' : State} {tx : TxEnv}
     obtain ⟨e1, e2⟩ := back k ht hp hc
     exact wf.nullifiers k b ⟨e1 ▸ ho, by rw [← (hoth k ht hp hc).2]; exact hd⟩
 
-
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 theorem wf_step {d : Deployment} {s s' : State} {tx : TxEnv}
     {ix : Instruction} {events : List CommitmentData}
@@ -651,12 +647,5 @@ theorem wf_reachable {d : Deployment} {s₀ s : State} {events : List Event}
     (hpid : d.programId ≠ systemProgram) (hashes : HashesAgree d) :
     WellFormed d s := by
   exact wf_run hashes.poseidon_canonical hashes.zeroBytes_canonical hrun (wf_genesis hgen hpid)
-
-/-- **The program's trees hold canonical roots in every reachable state.** -/
-theorem storedRoots_reachable {d : Deployment} {s₀ s : State} {events : List Event}
-    (hgen : Genesis d.programId s₀) (hrun : Run d s₀ events s)
-    (hpid : d.programId ≠ systemProgram) (hashes : HashesAgree d) :
-    ∀ k t, HoldsTree d.programId s k t → ∀ j : Fin 100, Canonical t.root_history.val[j.val]! :=
-  (wf_reachable hgen hrun hpid hashes).storedRoots
 
 end Connection

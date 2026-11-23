@@ -833,8 +833,8 @@ variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
   [CommGroup GT]
 
 /-- The spec's preconditions (`Spec.transactPreconditions`) except `distinctNullifiers`: what
-    the handler needs to accept. It never checks that the two input nullifiers differ (finding
-    I1, `ToyDup.lean`). -/
+    the handler needs to accept. It never checks that the two input nullifiers differ (only the
+    circuit does). -/
 structure PreExceptDistinct [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups]
     [AddCommGroup Spec.G1] [Module Spec.F Spec.G1] 
     [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment]

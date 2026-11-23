@@ -1,16 +1,14 @@
 import Connection.Proofs.WellFormed
-import Connection.Proofs.RunView
 import Connection.Proofs.Bridge
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
-/-! # Proofs: every code run is a spec run
+/-! # Proofs: one step of a code run, mapped into the spec
 
-NOT FOR REVIEW: the statements are in `Connection/ConnectionTheorems.lean`. The bridge walks over an
-code run from genesis one event at a time, keeping a spec run that matches it so far. Before
-`initialize` no program step can succeed. `initialize` starts the spec run at `initWorld`.
-Each `transact` extends it by one transaction (the main per-step theorem). Admin instructions
-and outside actions are changes allowed between transactions
-(`Spec.UpdatedValuesBetweenTransacts.Allowed`).
+NOT FOR REVIEW: the statements are in `Connection/ConnectionTheorems.lean`. The facts about single
+steps that the walk over a code run uses (`RunMapsToSpec.lean`). Before `initialize`, no program
+step can succeed. `initialize` starts the spec run at `initWorld`. Admin instructions and outside
+actions are changes allowed between transactions (`Spec.UpdatedValuesBetweenTransacts.Allowed`).
+Each `transact` instruction satisfies the spec's `transact` (`transact_connection_pf`).
 -/
 
 namespace Connection
@@ -160,8 +158,8 @@ theorem ugc_between {d : Deployment} {rent : Nat → U64} {s s' : State}
     (h : execUpdateGlobalConfig d s tx a dep wd m = .ok s') :
     Initialized d s' ∧
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues
-        (recordChanges (toWorld d rent s') (toAdminChange d s tx (.updateGlobalConfig a dep wd m)).toList) ∧
-      (recordChanges (toWorld d rent s') (toAdminChange d s tx (.updateGlobalConfig a dep wd m)).toList).Allowed
+        (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateGlobalConfig a dep wd m) [], s'⟩])) ∧
+      (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateGlobalConfig a dep wd m) [], s'⟩])).Allowed
         (toWorld d rent s) := by
   unfold execUpdateGlobalConfig at h
   split at h
@@ -233,8 +231,8 @@ theorem udl_between {d : Deployment} {rent : Nat → U64} {s s' : State}
     (h : execUpdateDepositLimit d s tx a newLimit = .ok s') :
     Initialized d s' ∧
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues
-        (recordChanges (toWorld d rent s') (toAdminChange d s tx (.updateDepositLimit a newLimit)).toList) ∧
-      (recordChanges (toWorld d rent s') (toAdminChange d s tx (.updateDepositLimit a newLimit)).toList).Allowed
+        (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateDepositLimit a newLimit) [], s'⟩])) ∧
+      (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateDepositLimit a newLimit) [], s'⟩])).Allowed
         (toWorld d rent s) := by
   unfold execUpdateDepositLimit at h
   split at h
@@ -619,7 +617,7 @@ theorem init_between [Spec.PoseidonHashes] {d : Deployment} {rent : Nat → U64}
     (hnoNull : ∀ k, ¬ d.IsNullifierAccount s k)
     (hz : ∃ z, d.crypto.hasher.zero_bytes = ok z ∧ ∀ i, i ≤ 26 → toF (z.val[i]!) = Spec.Z i)
     (h : execInitialize d s tx a = .ok s') :
-    Initialized d s' ∧ ∃ params : Spec.InitParams, RunOfDeployment d rent params ∧
+    Initialized d s' ∧ ∃ params : Spec.InitParams, params.deploymentData = toDeploymentData d rent ∧
       params.initializer = toPubkey a.authority ∧ params.signers = tx.signers.map toPubkey ∧
       params.cfg = (toWorld d rent s').state.config ∧
       params.balances = (toWorld d rent s').balances ∧
@@ -747,10 +745,10 @@ theorem init_between [Spec.PoseidonHashes] {d : Deployment} {rent : Nat → U64}
     toPubkey d.configAddress, (rent treeAccountSpace).val, (rent globalConfigSpace).val,
     toWorld_fit d rent s', toPubkey a.authority, pnc,
     tx.signers.map toPubkey, psg, d.adminPubkey.map toPubkey, pa, pl, pad, pdr, pwr, pm, plim⟩,
-    ⟨rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hcfg.symm, rfl, ?_, ?_, ?_, ?_⟩
-  · simp only [toWorld, Spec.initWorld, Spec.World.withUpdatedValues,
+    rfl, rfl, rfl, hcfg.symm, rfl, ?_, ?_, ?_, ?_⟩
+  · simp only [toWorld, toDeploymentData, Spec.initWorld, Spec.World.withUpdatedValues,
       Spec.UpdatedValuesBetweenTransacts.unchanged, hT, hnull',
-      htree]; rfl
+      htree]
   · -- the program's accounts gained at least nothing; there are no nullifier accounts yet
     rintro x (rfl | hx | rfl | rfl)
     · show (Spec.initWorld _).poolBalance ≤ s'.lamports (fromPubkey (toPubkey d.poolAddress))
@@ -823,61 +821,11 @@ theorem initialized_no_initialize {d : Deployment} {s s' : State} {tx : TxEnv}
   rw [← ht.1, show d.treeAddress = a.treeAccount from hvalid.treeAccount.1.symm]
   exact hvalid.treeAccount.2.1
 
-/-! ## The bridge, one event at a time -/
+/-! ## Code runs and single steps -/
 
 section
 variable [Spec.PoseidonHashes] [Spec.Sha] {G1 G2 GT : Type} [AddCommGroup G1] [Inhabited G2]
   [Module Spec.F G1] [CommGroup GT]
-
-/-- What the bridge keeps along a code run. -/
-def BridgeInv (d : Deployment) (rent : Nat → U64) (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT)
-    (v : RunView)
-    (txs : List Spec.TxInputs) (s : State) : Prop :=
-  WellFormed d s ∧
-    ((NoProgramAccounts d s ∧ txs = [] ∧ v = {}) ∨
-      (Initialized d s ∧
-        withSyscallSpec C in
-        ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-          RunMatchesView d rent v txs s params r))
-
-/-- A change between transactions after the end of a spec run: the view's open gap gains the
-    admin changes `chs`. -/
-theorem RunMatchesView.between {d : Deployment} {rent : Nat → U64}
-    {C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT}
-    {v v' : RunView} {txs : List Spec.TxInputs} {s s' : State}
-    {chs : List Spec.AdminChange}
-    (hv : v' = { v with openGap := v.openGap ++ chs })
-    (h : withSyscallSpec C in
-      ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-        RunMatchesView d rent v txs s params r)
-    (hw : toWorld d rent s' = (toWorld d rent s).withUpdatedValues
-      (recordChanges (toWorld d rent s') chs))
-    (ha : (recordChanges (toWorld d rent s') chs).Allowed (toWorld d rent s)) :
-    withSyscallSpec C in
-    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-      RunMatchesView d rent v' txs s' params r := by
-  withSyscallSpec C
-  subst hv
-  obtain ⟨params, r, hdep, hi, htx, hpl, hp, hal, ha', hgl, hg, b, hb, hgap, heq⟩ := h
-  refine ⟨params, r, hdep, hi, htx, hpl, hp, hal, ha', hgl, hg,
-    b.andThen (recordChanges (toWorld d rent s') chs), ?_, ?_, ?_⟩
-  · rw [heq] at ha
-    exact hb.trans ha
-  · show b.adminChanges ++ chs = v.openGap ++ chs
-    rw [hgap]
-  · rw [hw, heq]; rfl
-
-/-- **Outside actions keep the invariant.** -/
-theorem bridge_env {d : Deployment} {rent : Nat → U64}
-    {C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT}
-    {v : RunView} {txs : List Spec.TxInputs} {s s' : State}
-    (hinv : BridgeInv d rent C v txs s) (h : EnvStep d.programId s s') :
-    BridgeInv d rent C v txs s' := by
-  obtain ⟨wf, hn | ⟨hi, hr⟩⟩ := hinv
-  · exact ⟨wf_envStep wf h, Or.inl ⟨env_noProgramAccounts h hn.1, hn.2⟩⟩
-  · obtain ⟨hw, ha⟩ := env_between (rent := rent) h hi
-    refine ⟨wf_envStep wf h, Or.inr ⟨env_initialized h hi, ?_⟩⟩
-    exact RunMatchesView.between (chs := []) (by cases v; simp) hr hw ha
 
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 /-- The program's three fixed accounts differ (from `RunFacts.fixedAddressesDiffer`). -/
@@ -886,113 +834,6 @@ theorem fixed_addresses_differ {d : Deployment} {events : List Event}
     d.treeAddress ≠ d.poolAddress ∧ d.treeAddress ≠ d.configAddress ∧ d.poolAddress ≠ d.configAddress :=
   singleton_pdas_distinct_of _ _ _ runFacts.fixedAddressesDiffer
 
-/-- **Each instruction keeps the invariant.** `initialize` starts the spec run; `transact`
-    extends it by its transaction (the main per-step theorem); the admin instructions are
-    allowed changes between transactions, recorded with their signers. -/
-theorem bridge_step {d : Deployment} {rent : Nat → U64}
-    {C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT} {laws : PairingLaws C.e}
-    {v : RunView} {txs : List Spec.TxInputs} {s s' : State}
-    {tx : TxEnv} {ix : Instruction} {em : List CommitmentData}
-    (hinv : BridgeInv d rent C v txs s)
-    (hpid : d.programId ≠ systemProgram) (hashes : HashesAgree d)
-    (hdist : d.treeAddress ≠ d.poolAddress ∧ d.treeAddress ≠ d.configAddress ∧ d.poolAddress ≠ d.configAddress)
-    (hstepA : StepFacts d tx ix) (hrentA : SameRent rent tx.minimumBalance)
-    (h : step d s tx ix = .ok (s', em)) (hrentPos : tx.RentPositive) :
-    BridgeInv d rent C (v.afterEvent d rent s (.program tx ix em) s') (txs ++ stepTxs tx ix) s' := by
-  withSyscallSpec C
-  obtain ⟨wf, hn | ⟨hi, hr⟩⟩ := hinv
-  · -- before initialization: only `initialize` succeeds, and it starts the spec run
-    have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf h
-    obtain ⟨a, rfl⟩ := noProgram_step hn.1 h
-    obtain ⟨s₁, h1, h2⟩ := PrivacyCash.Model.Except.bind_ok h
-    cases h2
-    obtain ⟨hi', params, hdep, hp5, hp6, hp7, hp8, heq, ha⟩ := init_between hdist
-      hpid hrentA (fun n => hrentPos rent hrentA n) hn.1.2.2.2 hashes.zeroBytes_agree h1
-    obtain ⟨-, rfl, rfl⟩ := hn
-    refine ⟨wf', Or.inr ⟨hi', ?_⟩⟩
-    refine ⟨params, Spec.Run.empty _, hdep,
-      ⟨_, rfl, hp5, hp6, hp7, fun x _ => by rw [hp8]⟩, by simp [stepTxs], rfl, ?_, rfl, ?_, rfl, ?_,
-      Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s'), ha, rfl, ?_⟩
-    · intro j hj; exact absurd hj (by simp [Spec.Run.empty])
-    · intro j hj; exact absurd hj (by simp [Spec.Run.empty])
-    · intro j hj; exact absurd hj (by simp [Spec.Run.empty])
-    · exact heq
-  · cases ix with
-    | «initialize» a => exact (initialized_no_initialize hpid hi h).elim
-    | updateDepositLimit a l =>
-      have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf h
-      obtain ⟨s₁, h1, h2⟩ := PrivacyCash.Model.Except.bind_ok h
-      cases h2
-      obtain ⟨hi', hw, ha⟩ := udl_between (rent := rent) wf hi h1
-      simp only [stepTxs, List.append_nil]
-      exact ⟨wf', Or.inr ⟨hi', RunMatchesView.between rfl hr hw ha⟩⟩
-    | updateGlobalConfig a dep wd m =>
-      have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf h
-      obtain ⟨s₁, h1, h2⟩ := PrivacyCash.Model.Except.bind_ok h
-      cases h2
-      obtain ⟨hi', hw, ha⟩ := ugc_between (rent := rent) wf hi h1
-      simp only [stepTxs, List.append_nil]
-      exact ⟨wf', Or.inr ⟨hi', RunMatchesView.between rfl hr hw ha⟩⟩
-    | transact a proof ext fee out1 out2 =>
-      obtain ⟨txAssumptions, newAddressesDiffer⟩ := hstepA
-      have hrent : tx.minimumBalance = some rent := hrentA
-      have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf h
-      obtain ⟨b₁, hb₁, b₂, htx, hb₂, hb₁nil, hb₁pool, hb₂cfg, hb₂pool⟩ :=
-        transact_refines_between_verified C laws h hashes wf txAssumptions hrentPos
-          newAddressesDiffer hrent
-      have hi' := transact_initialized wf hi h
-      obtain ⟨params, r, hdep, hinit, htxs, hpl, hpb, hal, hafter, hgl, hgaps, b, hb, hgap, heq⟩ := hr
-      rw [heq] at htx hb₁
-      rw [Spec.World.withUpdatedValues_twice] at htx
-      obtain ⟨r', hr'tx, hr'f, hws, hup, hlast⟩ := r.snoc _ (hb.trans hb₁) _ _ htx
-      have hlen : r'.txs.length = r.txs.length + 1 := by rw [hr'tx]; simp
-      have hfinal : r'.ws (r.txs.length + 1) = r'.final := by
-        unfold Spec.Run.final; rw [hlen]
-      refine ⟨wf', Or.inr ⟨hi', params, r', hdep, hinit, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-        Spec.UpdatedValuesBetweenTransacts.unchanged
-        (toWorld d rent s'), ?_, rfl, ?_⟩⟩
-      · rw [hr'tx, htxs]; rfl
-      · simp only [RunView.afterEvent, List.length_append, List.length_singleton]
-        omega
-      · intro j hj
-        simp only [RunView.afterEvent]
-        rcases Nat.lt_or_ge j r.txs.length with hlt | hge
-        · rw [List.getElem?_append_left (by omega), hpb j hlt, hup j hlt]
-        · have hj' : j = r.txs.length := by omega
-          subst hj'
-          rw [List.getElem?_append_right (by omega), hpl, Nat.sub_self, hlast]
-          simp only [List.getElem?_cons_zero, Option.some.injEq]
-          exact hb₁pool.symm
-      · simp only [RunView.afterEvent, List.length_append, List.length_singleton]
-        omega
-      · intro j hj
-        simp only [RunView.afterEvent]
-        rcases Nat.lt_or_ge j r.txs.length with hlt | hge
-        · rw [List.getElem?_append_left (by omega), hafter j hlt, hws (j+1) (by omega)]
-        · have hj' : j = r.txs.length := by omega
-          subst hj'
-          rw [List.getElem?_append_right (by omega), hal, Nat.sub_self, hfinal, hr'f]
-          simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq]
-          refine ⟨?_, ?_⟩
-          · show _ = { (toWorld d rent s').state with
-              config := b₂.config }
-            rw [hb₂cfg]
-          · exact hb₂pool.symm
-      · simp only [RunView.afterEvent, List.length_append, List.length_singleton]
-        omega
-      · intro j hj
-        simp only [RunView.afterEvent]
-        rcases Nat.lt_or_ge j r.txs.length with hlt | hge
-        · rw [List.getElem?_append_left (by omega), hgaps j hlt, hup j hlt]
-        · have hj' : j = r.txs.length := by omega
-          subst hj'
-          rw [List.getElem?_append_right (by omega), hgl, Nat.sub_self, hlast]
-          simp only [List.getElem?_cons_zero, Option.some.injEq]
-          show v.openGap = b.adminChanges ++ b₁.adminChanges
-          rw [hb₁nil, hgap, List.append_nil]
-      · rw [hr'f]; exact hb₂
-      · rw [hr'f, Spec.World.withUpdatedValues_twice]
-        exact (Spec.World.withUpdatedValues_self _).symm
 
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 /-- A `CodeRun` is a `Run` over its events. -/
@@ -1023,100 +864,6 @@ theorem Run.toCodeRun {d : Deployment} {s s' : State} {events : List Event}
     obtain ⟨st, h, he⟩ := ih; exact ⟨_, .program hs hr h, by rw [← he]; rfl⟩
   | env he _ ih => obtain ⟨st, h, he'⟩ := ih; exact ⟨_, .env he h, by rw [← he']; rfl⟩
 
-/-- **The invariant holds along any `CodeRun`**, from any state where it holds. -/
-theorem bridge_run {d : Deployment} {rent : Nat → U64}
-    {C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT} {laws : PairingLaws C.e} {s₀ : State}
-    {all : List Event} (hpid : d.programId ≠ systemProgram)
-    (hashes : HashesAgree d) (runFacts : RunFacts d all)
-    (sameRent : ∀ tx ix em, .program tx ix em ∈ all → SameRent rent tx.minimumBalance) :
-    ∀ {s s' : State} {steps : List RunStep} {pre : List Event} {v : RunView}
-      {txs : List Spec.TxInputs},
-      all = pre ++ eventsOf steps → Run d s₀ pre s → BridgeInv d rent C v txs s →
-      CodeRun d s steps s' →
-      BridgeInv d rent C (RunView.afterSteps d rent v steps) (txs ++ runTxs (eventsOf steps))
-        s' := by
-  intro s s' steps pre v txs hall hpre hinv hrun
-  induction hrun generalizing pre v txs with
-  | nil => simpa [runTxs, eventsOf, RunView.afterSteps] using hinv
-  | @cons s₁ s₂ s₃ e steps hev hrest ih =>
-    cases e with
-    | program tx ix emitted =>
-      obtain ⟨hstep, hrentPos⟩ := hev
-      have hA := runFacts.eachStep tx ix emitted (by rw [hall]; simp [eventsOf])
-      have hR := sameRent tx ix emitted (by rw [hall]; simp [eventsOf])
-      have hinv' := bridge_step (laws := laws) hinv hpid hashes (fixed_addresses_differ runFacts)
-        hA hR hstep hrentPos
-      have := ih (pre := pre ++ [.program tx ix emitted]) (by rw [hall]; simp [eventsOf])
-        (hpre.append (.program hstep hrentPos (.nil _))) hinv'
-      simpa [runTxs, eventsOf, RunView.afterSteps, List.append_assoc] using this
-    | env =>
-      have := ih (pre := pre ++ [.env]) (by rw [hall]; simp [eventsOf])
-        (hpre.append (.env hev (.nil _))) (bridge_env hinv hev)
-      simpa [runTxs, eventsOf, RunView.afterSteps, RunView.afterEvent] using this
-
-/-- **The bridge.** Every code run from genesis either has not initialized
-    the pool, or is (read through `toWorld`, `runTxs` and `runView`) a run of the spec from
-    the start world `initialize` set, up to what happened after its last transaction. -/
-theorem code_run_is_spec_run_pf {d : Deployment} {rent : Nat → U64} {s₀ s : State}
-    {steps : List RunStep}
-    (hgen : Genesis d.programId s₀) (hrun : CodeRun d s₀ steps s)
-    (hpid : d.programId ≠ systemProgram)
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d) (runFacts : RunFacts d (eventsOf steps))
-    (sameRent : ∀ tx ix em, .program tx ix em ∈ eventsOf steps →
-      SameRent rent tx.minimumBalance) :
-    (NoProgramAccounts d s ∧ runTxs (eventsOf steps) = []) ∨
-      (withSyscallSpec C in
-       IsSpecRun d rent steps s) := by
-  have h0 : BridgeInv d rent C {} [] s₀ :=
-    ⟨wf_genesis hgen hpid, Or.inl ⟨genesis_noProgramAccounts hgen, rfl, rfl⟩⟩
-  have := bridge_run (C := C) (laws := laws) hpid hashes runFacts sameRent (pre := []) (by simp) (.nil _) h0 hrun
-  simp only [List.nil_append] at this
-  rcases this.2 with ⟨hn, ht, -⟩ | ⟨-, params, r, hr⟩
-  · exact Or.inl ⟨hn, ht⟩
-  · withSyscallSpec C
-    exact Or.inr ⟨params, r, isRunOf_of_view hpid hrun hr⟩
-
-omit [Spec.PoseidonHashes] [Spec.Sha] in
-/-- Assumptions for a code run hold for any prefix of it. -/
-theorem RunFacts.prefix {d : Deployment}
-    {events more : List Event} (h : RunFacts d (events ++ more)) :
-    RunFacts d events :=
-  ⟨h.fixedAddressesDiffer, fun tx ix em hm => h.eachStep tx ix em (List.mem_append_left _ hm)⟩
-
-/-- An initialized code run is a spec run (the bridge, without its "not initialized" case). -/
-theorem code_spec_run {d : Deployment} {rent : Nat → U64} {s₀ s : State}
-    {steps : List RunStep}
-    (hgen : Genesis d.programId s₀) (hrun : CodeRun d s₀ steps s)
-    (hpid : d.programId ≠ systemProgram)
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d) (runFacts : RunFacts d (eventsOf steps))
-    (sameRent : ∀ tx ix em, .program tx ix em ∈ eventsOf steps →
-      SameRent rent tx.minimumBalance) (hi : Initialized d s) :
-    withSyscallSpec C in
-    IsSpecRun d rent steps s := by
-  rcases code_run_is_spec_run_pf hgen hrun hpid C laws hashes runFacts sameRent with ⟨hn, -⟩ | hr
-  · obtain ⟨⟨t, ht⟩, -, -⟩ := hi; exact (hn.1 _ _ ht).elim
-  · exact hr
-
-/-- **What the spec proves of all its runs holds of an initialized code run's spec run.** -/
-theorem run_satisfies {d : Deployment} {rent : Nat → U64} {s₀ s : State}
-    {steps : List RunStep}
-    (hgen : Genesis d.programId s₀) (hrun : CodeRun d s₀ steps s)
-    (hpid : d.programId ≠ systemProgram)
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d) (runFacts : RunFacts d (eventsOf steps))
-    (sameRent : ∀ tx ix em, .program tx ix em ∈ eventsOf steps →
-      SameRent rent tx.minimumBalance) (hi : Initialized d s) :
-    withSyscallSpec C in
-    ∀ (P : ∀ params : Spec.InitParams, Spec.Run (Spec.initWorld params) → Prop),
-      (∀ params r, P params r) →
-      ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-        IsRunOf d rent steps s params r ∧ P params r := by
-  withSyscallSpec C
-  intro P hP
-  obtain ⟨params, r, h⟩ := code_spec_run hgen hrun hpid C laws hashes runFacts sameRent hi
-  exact ⟨params, r, h, hP params r⟩
 
 /-- The per-transaction connection, for a `transact` in a code run from genesis. -/
 theorem transact_connection_pf {d : Deployment} {rent : Nat → U64} {s s' : State}
@@ -1160,7 +907,7 @@ theorem transact_connection_step_pf {d : Deployment} {rent : Nat → U64} {s : S
 theorem transact_connection_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
     {sysvarRent : Option (Nat → U64)} {s : State} (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d) (runtime : RuntimeFacts rent)
+    (hashes : HashesAgree d) (rentPositive : RentIsPositive rent)
     (txAssumptions : TransactAssumptions d tx.ctx tx.args.proof)
     (sameRent : SameRent rent sysvarRent)
     (reachable : Reachable d s) :
@@ -1170,24 +917,8 @@ theorem transact_connection_of {d : Deployment} {rent : Nat → U64} {tx : Trans
       | .error _ => True)
       ∨ AddressCollision d {tx.args.proof} :=
   or_collision fun hc => transact_connection_step_pf reachable hpid
-    (rentPositive_of_sameRent runtime sameRent) C laws hashes txAssumptions
+    (rentPositive_of_sameRent rentPositive sameRent) C laws hashes txAssumptions
     (newDiffer_of_noCollision (Set.mem_singleton _) hc) sameRent
-
-/-- `code_run_is_spec_run_pf` as `run_connection` states it, arguments in its order. -/
-theorem run_connection_of {d : Deployment} {rent : Nat → U64} {s₀ s : State}
-    {steps : List RunStep}
-    (hpid : d.programId ≠ systemProgram)
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d)
-    (everyTxAssumptions : TransactAssumptionsInRun d (eventsOf steps))
-    (sameRent : ∀ tx ix em, .program tx ix em ∈ eventsOf steps →
-      SameRent rent tx.minimumBalance)
-    (hgen : Genesis d.programId s₀) (hrun : CodeRun d s₀ steps s) :
-    ((NoProgramAccounts d s ∧ runTxs (eventsOf steps) = []) ∨
-      (withSyscallSpec C in IsSpecRun d rent steps s))
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => code_run_is_spec_run_pf hgen hrun hpid C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent
 
 end
 

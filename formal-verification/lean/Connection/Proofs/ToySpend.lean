@@ -506,11 +506,11 @@ theorem toy_collisionFree_dep : TransactAddressesDistinct toyD depProof :=
 
 /-- No address collision in an example code run whose transactions use the deposit's or the
     withdrawal's proof. -/
-theorem toy_noCollision (events : List Event)
+theorem toy_noCollision (steps : List RunStep)
     (h : ∀ tx a proof ext fee out1 out2 em,
-      Event.program tx (.transact a proof ext fee out1 out2) em ∈ events →
+      Event.program tx (.transact a proof ext fee out1 out2) em ∈ eventsOf steps →
       proof = depProof ∨ proof = spendProof) :
-    ¬ AddressCollision toyD (proofsIn events) :=
+    ¬ AddressCollision toyD (proofsIn steps) :=
   noRunCollision toy_fixed_addresses fun tx a proof ext fee out1 out2 em hm => by
     rcases h tx a proof ext fee out1 out2 em hm with rfl | rfl
     · exact toy_collisionFree_dep
@@ -519,8 +519,8 @@ theorem toy_noCollision (events : List Event)
 /-- **The hypotheses of `run_connection` and of the goals about runs hold together, with a real
     spend.** The code run `initialize`, deposit, withdrawal satisfies every hypothesis of
     `run_connection`, initializes the pool, and has two transactions. `wit` are circuit
-    witnesses for both (so for every spec run of the code run, whose transactions `IsRunOf`
-    fixes to `runTxs events`), and in them the withdrawal (transaction 1) spends a non-zero note:
+    witnesses for both (so for its mapped spec run, whose transactions are `toTxInputs events` by
+    `toSpecRunData`), and in them the withdrawal (transaction 1) spends a non-zero note:
     the one at leaf 0, which the deposit created. -/
 theorem toy_spend_nonvacuous :
     ∃ (d : Deployment) (s₀ s : State) (steps : List RunStep)
@@ -528,12 +528,12 @@ theorem toy_spend_nonvacuous :
       PairingLaws C.e ∧ Genesis d.programId s₀ ∧ CodeRun d s₀ steps s ∧
       ProgramNotSystem d ∧
       HashesAgree d ∧
-      TransactAssumptionsInRun d (eventsOf steps) ∧
-      ¬ AddressCollision d (proofsIn (eventsOf steps)) ∧
-      (∀ tx ix em, .program tx ix em ∈ eventsOf steps → SameRent toyRent tx.minimumBalance) ∧ Initialized d s ∧
-      (runTxs (eventsOf steps)).length = 2 ∧
+      TransactAssumptionsInRun d steps ∧
+      ¬ AddressCollision d (proofsIn steps) ∧
+      SameRentInRun toyRent steps ∧ Initialized d s ∧
+      (toTxInputs steps).length = 2 ∧
       ∃ wit : ℕ → Spec.Witness,
-        (∀ j (h : j < (runTxs (eventsOf steps)).length), Spec.RelationS (runTxs (eventsOf steps))[j].pubInputs (wit j)) ∧
+        (∀ j (h : j < (toTxInputs steps).length), Spec.RelationS (toTxInputs steps)[j].pubInputs (wit j)) ∧
         (wit 1).inAmt 0 ≠ 0 ∧ Spec.openedPos wit 1 0 = 0 ∧
         (wit 1).inNote 0 = Spec.leafNote wit 0 := by
   obtain ⟨s₁, s₂, s₃, e₂, e₃, h1, h2, h3, hi₁, ⟨spendAddressesDiffer, spendDistinctNullifiers⟩, -⟩ := toy_spend_run toySplit_one
@@ -542,19 +542,19 @@ theorem toy_spend_nonvacuous :
   have wf₁ := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.nil _)) hpid toyHashesAgree
   have wf₂ := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.nil _))) hpid toyHashesAgree
   have hi₃ := transact_initialized wf₂ (transact_initialized wf₁ hi₁ h2) h3
-  have htxs : runTxs [Event.program toyTx (.initialize toyInitA) [],
-      .program toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂,
-      .program toyTx (.transact spendA spendProof wdExt 1#u64 emptySlice emptySlice) e₃] =
+  have htxs : toTxInputs [⟨toyS0, Event.program toyTx (.initialize toyInitA) [], s₁⟩,
+      ⟨s₁, .program toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂, s₂⟩,
+      ⟨s₂, .program toyTx (.transact spendA spendProof wdExt 1#u64 emptySlice emptySlice) e₃, s₃⟩] =
       [toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩,
         toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, wdExt, 1#u64, emptySlice, emptySlice⟩⟩] := by
-    simp [runTxs, stepTxs]
+    rfl
   refine ⟨toyD, toyS0, s₃, _, toyC, toyLaws, toyGenesis, .program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.program h3 toyTx_rentPositive (.nil _))),
     toyProgramNotSystem, toyHashesAgree, RunFacts.toAssumptions ⟨toy_fixed_addresses, ?_⟩,
     toy_noCollision _ (by
       intro tx a proof ext fee out1 out2 em hm
       simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
-      rcases hm with h | h | h <;> cases h <;> simp), ?_, hi₃,
-    by simp only [eventsOf, List.map_cons, List.map_nil]; rw [htxs]; rfl,
+      rcases hm with h | h | h <;> cases h <;> simp), SameRentInRun.of_events ?_, hi₃,
+    by rw [htxs]; rfl,
     fun j => if j = 0 then depWit else spendWit, ?_, ?_, rfl, rfl⟩
   · intro tx ix em hm
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -566,7 +566,6 @@ theorem toy_spend_nonvacuous :
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with h | h | h <;> cases h <;> rfl
   · intro j hj
-    simp only [eventsOf, List.map_cons, List.map_nil] at hj ⊢
     rw [List.getElem_of_eq htxs hj]
     have hj2 : j < 2 := by rw [htxs] at hj; simpa using hj
     rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl

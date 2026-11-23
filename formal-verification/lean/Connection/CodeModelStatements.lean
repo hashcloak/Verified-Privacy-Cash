@@ -1,7 +1,5 @@
-import Connection.ConnectionTheorems
 import Connection.Proofs.Goals
-import Connection.Proofs.ToyG3
-import Connection.Proofs.ToyAdmin
+import Connection.Proofs.Examples
 open Aeneas Aeneas.Std Result
 
 /-! # The spec's security goals, stated of the code model
@@ -33,8 +31,8 @@ namespace Connection
 ### G1 and G5: goals about histories
 
 For a code run from genesis to `s` that initialized the program, under the hypotheses of
-`run_connection`: the code run's spec run (`IsRunOf`) satisfies the goal, for any witnesses of its
-proofs where the goal needs them. -/
+`run_connection`: the code run's mapped spec run (`toSpecRunData`) satisfies the goal, for any
+witnesses of its proofs where the goal needs them. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
@@ -46,14 +44,12 @@ variable {d : CodeModel.Deployment} {rent : Nat → U64} {s₀ sₙ : CodeModel.
                                                            -- [assumption] the syscall contracts
   (laws : PairingLaws C.e)                                 -- [assumption] the pairing laws
   (hashes : HashesAgree d)                                 -- [assumption] the hashes are the spec's
-  (everyTxAssumptions : TransactAssumptionsInRun d (eventsOf steps))
-                                                           -- [assumption] as in `run_connection`
-  (sameRent : ∀ txEnv ix em, .program txEnv ix em ∈ eventsOf steps →
-    SameRent rent txEnv.minimumBalance)                    -- [assumption] same rent as the spec
-  (hgen : CodeModel.Genesis d.programId s₀)                -- [premise] a code run from genesis
-  (hrun : CodeRun d s₀ steps sₙ)                           --   ...through `steps` to `sₙ`
+  (everyTxAssumptions : TransactAssumptionsInRun d steps)  -- [assumption] as in `run_connection`
+  (sameRent : SameRentInRun rent steps)                    -- [assumption] same rent as the spec
+  (genesis : CodeModel.Genesis d.programId s₀)             -- [premise] a code run from genesis
+  (codeRun : CodeRun d s₀ steps sₙ)                        --   ...through `steps` to `sₙ`
   (hi : Initialized d sₙ)                                  -- [premise] the program is initialized
-include notSystem C laws hashes everyTxAssumptions sameRent hgen hrun hi
+include notSystem C laws hashes everyTxAssumptions sameRent genesis codeRun hi
 
 /-! #### G1. Balance -/
 
@@ -61,63 +57,69 @@ include notSystem C laws hashes everyTxAssumptions sameRent hgen hrun hi
     (`SpendsAreGenuine`). -/
 theorem spendsAreGenuine_code :
     withSyscallSpec C in
-    (∃ params r, IsRunOf d rent steps sₙ params r ∧
-      ∀ wit, r.WitnessesFor wit → Spec.Goals.SpendsAreGenuine r wit)
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => spends_are_genuine_pf hgen hrun notSystem C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent hi
+    (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      ∀ wit, specRun.WitnessesFor wit → Spec.Goals.SpendsAreGenuine specRun wit)
+      ∨ AddressCollision d (proofsIn steps) :=
+  or_collision fun hc => spends_are_genuine_pf genesis codeRun notSystem C laws hashes
+    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events hi
 
 /-- **G1b for the code**: no note is spent twice in the code run (`NoDoubleSpend`). -/
 theorem noDoubleSpend_code :
     withSyscallSpec C in
-    (∃ params r, IsRunOf d rent steps sₙ params r ∧
-      ∀ wit, r.WitnessesFor wit → Spec.Goals.NoDoubleSpend r wit)
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => no_double_spend_pf hgen hrun notSystem C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent hi
+    (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      ∀ wit, specRun.WitnessesFor wit → Spec.Goals.NoDoubleSpend specRun wit)
+      ∨ AddressCollision d (proofsIn steps) :=
+  or_collision fun hc => no_double_spend_pf genesis codeRun notSystem C laws hashes
+    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events hi
 
 /-- **G1c for the code**: at the end of the code run, the pool's SOL exactly backs the
     unspent notes (`PoolBacksNotes`). -/
 theorem poolBacksNotes_code :
     withSyscallSpec C in
-    (∃ params r, IsRunOf d rent steps sₙ params r ∧
-      ∀ wit, r.WitnessesFor wit → Spec.Goals.PoolBacksNotes params r wit)
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => pool_backs_notes_pf hgen hrun notSystem C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent hi
+    (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      ∀ wit, specRun.WitnessesFor wit → Spec.Goals.PoolBacksNotes params specRun wit)
+      ∨ AddressCollision d (proofsIn steps) :=
+  or_collision fun hc => pool_backs_notes_pf genesis codeRun notSystem C laws hashes
+    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events hi
 
 /-- **G1d for the code**: every spend in the code run uses the owner's secret key
     (`OnlyOwnerSpends`). -/
 theorem onlyOwnerSpends_code :
     withSyscallSpec C in
-    (∃ params r, IsRunOf d rent steps sₙ params r ∧
-      ∀ wit, r.WitnessesFor wit → Spec.Goals.OnlyOwnerSpends r wit)
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => only_owner_spends_pf hgen hrun notSystem C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent hi
+    (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      ∀ wit, specRun.WitnessesFor wit → Spec.Goals.OnlyOwnerSpends specRun wit)
+      ∨ AddressCollision d (proofsIn steps) :=
+  or_collision fun hc => only_owner_spends_pf genesis codeRun notSystem C laws hashes
+    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events hi
 
 /-! #### G5. Admin control -/
 
 /-- **G5a for the code**: only the code run's admin changes, each signed by the initializer,
-    change the config (`OnlyAuthoritiesChangeConfig`). By `IsRunOf`, the initializer is the
-    deployment's admin key, when it has one. -/
+    change the config (`OnlyAuthoritiesChangeConfig`). By `toDeploymentData`, the
+    initializer is the deployment's admin key, when it has one. -/
 theorem onlyAuthoritiesChangeConfig_code :
     withSyscallSpec C in
-    (∃ params r, IsRunOf d rent steps sₙ params r ∧
-      Spec.Goals.OnlyAuthoritiesChangeConfig params r)
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => only_authorities_change_config_pf hgen hrun notSystem C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent hi
+    (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      Spec.Goals.OnlyAuthoritiesChangeConfig params specRun)
+      ∨ AddressCollision d (proofsIn steps) :=
+  or_collision fun hc => only_authorities_change_config_pf genesis codeRun notSystem C laws hashes
+    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events hi
 
 /-- **G5b for the code**: the authorities never change, and the fee rates and fee error margin
     stay at most 100% (`AdminPowersLimited`). -/
 theorem adminPowersLimited_code :
     withSyscallSpec C in
-    (∃ params r, IsRunOf d rent steps sₙ params r ∧
-      Spec.Goals.AdminPowersLimited params r)
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=
-  or_collision fun hc => admin_powers_limited_pf hgen hrun notSystem C laws hashes
-    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent hi
+    (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      Spec.Goals.AdminPowersLimited params specRun)
+      ∨ AddressCollision d (proofsIn steps) :=
+  or_collision fun hc => admin_powers_limited_pf genesis codeRun notSystem C laws hashes
+    (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events hi
 
 end
 
@@ -193,12 +195,13 @@ end
 From the spec's G3a and G3b and completeness (`transact_complete_except_L1_A0`), so for the
 whole `step`. `ReachesProgram`: what they take about the `transact` instruction as the owner
 submits it.
-- **No gap:** nothing changed since the spec run's last spec transaction (`toWorld … = r.final`); a
-  transfer or admin change in that gap is not covered.
+- **No gap:** nothing changed since the spec run's last spec transaction
+  (`toWorld … = specRun.final`); a transfer or admin change in that gap is not covered.
 - **"Accepted"** means by core-model's `step`, which leaves out some of Solana's rejections
   (writable flags, rent exemption, compute and size limits; `core-model/README.md`).
 
-`r`: any spec run ending at the code's world, the code run's own (`IsRunOf`) among them. -/
+`specRun`: any spec run ending at the code's world, the code run's mapped spec run
+(`toSpecRunData`) among them. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
@@ -227,17 +230,18 @@ theorem honestSpendIsAccepted_code
     (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) : -- [finding A0] excluded
     withSyscallSpec C in
     let inputs := toInputs tx
-    ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
+    ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (witness : Spec.Witness) (k : ℕ),
-      toWorld d rent s = r.final →          -- [premise] nothing changed since the
+      toWorld d rent s = specRun.final →                   -- [premise] nothing changed since the
                                                            --   spec run's last spec transaction
-      r.WitnessesFor wit →                                 -- [assumption T1]
-      Spec.HonestSpend r wit inputs witness k →        -- [owner]
-      Spec.LimitsNotHit r.final inputs →               -- [limit]
+      specRun.WitnessesFor wit →                           -- [assumption T1]
+      Spec.HonestSpend specRun wit inputs witness k →      -- [owner]
+      Spec.LimitsNotHit specRun.final inputs →             -- [limit]
       Accepts d s (tx.env sysvarRent) tx.instruction
-        ∨ Spec.SpendBlockedByBreak r wit inputs witness k
+        ∨ Spec.SpendBlockedByBreak specRun wit inputs witness k
         ∨ AddressCollision d {tx.args.proof} :=
-  honest_spend_is_accepted_pf reachable notSystem C laws hashes crypto runtime pdas initialized reach sameRent notL1 notA0
+  honest_spend_is_accepted_pf reachable notSystem C laws hashes crypto runtime pdas initialized
+    reach sameRent notL1 notA0
 
 /-- **G3b for the code.** A way to withdraw notes worth `spentAmt` lamports exists, at least half
     reaches the recipient, and an honest `transact` instruction using that way is accepted by
@@ -245,14 +249,14 @@ theorem honestSpendIsAccepted_code
     withdrawal's amount is not zero. -/
 theorem adminsCannotLockWithdrawals_code :
     withSyscallSpec C in
-    ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
+    ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (spentAmt : ℕ),
-      toWorld d rent s = r.final →          -- [premise] nothing changed since the
+      toWorld d rent s = specRun.final →                   -- [premise] nothing changed since the
                                                            --   spec run's last spec transaction
-      r.WitnessesFor wit →                                 -- [assumption T1]
+      specRun.WitnessesFor wit →                           -- [assumption T1]
       2 ≤ spentAmt →                                       -- [premise] the total of the notes the owner spends
       ∃ payout feeAmount : ℕ,
-        Spec.Goals.WithdrawalWay r.final.state.config spentAmt payout feeAmount
+        Spec.Goals.WithdrawalWay specRun.final.state.config spentAmt payout feeAmount
         ∧ spentAmt / 2 ≤ payout
         -- an honest `transact` instruction using that way:
         ∧ ∀ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
@@ -260,16 +264,18 @@ theorem adminsCannotLockWithdrawals_code :
           SameRent rent sysvarRent →                       -- [assumption] same rent as the spec
           tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 → -- [finding A0] excluded
           let inputs := toInputs tx
-          Spec.HonestSpend r wit inputs witness k →    -- [owner] everything the owner controls
+          Spec.HonestSpend specRun wit inputs witness k →  -- [owner] everything the owner controls
           witness.inAmt 0 + witness.inAmt 1 = (spentAmt : Spec.F) → -- [premise] it spends `spentAmt`
           inputs.extAmt = -(payout : ℤ) → inputs.f = feeAmount → -- [owner] it uses this split
-          inputs.R ∈ Set.range r.final.state.tree.history → -- [limit] the root is in the history
-          Spec.treeHasRoom r.final.state.tree →        -- [limit] the tree is not full
-          Spec.balancesFit inputs r.final →            -- [limit] no credited balance overflows
+          inputs.R ∈ Set.range specRun.final.state.tree.history →
+                                                           -- [limit] the root is in the history
+          Spec.treeHasRoom specRun.final.state.tree →      -- [limit] the tree is not full
+          Spec.balancesFit inputs specRun.final →          -- [limit] no credited balance overflows
           Accepts d s (tx.env sysvarRent) tx.instruction
-            ∨ Spec.SpendBlockedByBreak r wit inputs witness k
+            ∨ Spec.SpendBlockedByBreak specRun wit inputs witness k
             ∨ AddressCollision d {tx.args.proof} :=
-  admins_cannot_lock_withdrawals_pf reachable notSystem C laws hashes crypto runtime pdas initialized
+  admins_cannot_lock_withdrawals_pf reachable notSystem C laws hashes crypto runtime pdas
+    initialized
 
 end
 
@@ -292,22 +298,19 @@ attribute [local instance] Toy.toyPoseidon Toy.toySpecSha Toy.toySpecGroups Toy.
 
 /-- **G5a and G5b for the code are not vacuous on an admin change**: the code run `initialize`,
     `update_deposit_limit` signed by the authority, then a deposit of 2 lamports, meets every
-    hypothesis of `run_connection`, and every run of it (`IsRunOf`) records an admin change. -/
+    hypothesis of `run_connection`, and its mapped spec run (`toSpecRunData`) records an admin
+    change. -/
 theorem admin_change_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      -- every hypothesis of `run_connection`, for the example deployment
-      CodeModel.Genesis Toy.toyD.programId s₀ ∧ CodeRun Toy.toyD s₀ steps sₙ
-      ∧ ProgramNotSystem Toy.toyD ∧ PairingLaws Toy.toyC.e ∧ HashesAgree Toy.toyD
-      ∧ TransactAssumptionsInRun Toy.toyD (eventsOf steps)
-      ∧ ¬ AddressCollision Toy.toyD (proofsIn (eventsOf steps))
-      ∧ (∀ txEnv ix em, .program txEnv ix em ∈ eventsOf steps →
-          SameRent Toy.toyRent txEnv.minimumBalance)
+      -- every hypothesis of `run_connection`, for the example deployment, and no address
+      -- collision
+      RunConnectionHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
       -- the program is initialized
       ∧ Initialized Toy.toyD sₙ
-      -- every spec run of the code run records an admin change
-      ∧ ∀ params r, IsRunOf Toy.toyD Toy.toyRent steps sₙ params r →
-          r.adminChangesUpTo r.txs.length ≠ [] :=
-  Toy.toy_admin_change_nonvacuous
+      -- its mapped spec run records an admin change
+      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)), toSpecRunData Toy.toyD Toy.toyRent steps sₙ = some specRun.data →
+          specRun.adminChangesUpTo specRun.txs.length ≠ [] :=
+  Toy.examples_admin_change_nonvacuous
 
 /-- **G3a and G3b for the code are not vacuous, with a real spend the code accepts**: after
     `initialize` and a deposit of 2 lamports, for every way to withdraw 2 lamports
@@ -317,26 +320,23 @@ theorem admin_change_nonvacuous :
 theorem liveness_code_nonvacuous
     (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
     ∃ (s : CodeModel.State)
-      (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
+      (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness),
       -- the hypotheses of the section, for the example deployment
-      CodeModel.Reachable Toy.toyD s ∧ ProgramNotSystem Toy.toyD
-      ∧ PairingLaws Toy.toyC.e ∧ HashesAgree Toy.toyD ∧ CryptoSucceeds Toy.toyD.crypto Toy.toyC
-      ∧ RuntimeFacts Toy.toyRent
-      ∧ PdasOnlyByProgram Toy.toyD s ∧ Initialized Toy.toyD s
+      LivenessCodeHypotheses Toy.toyD Toy.toyRent Toy.toyC s
       -- the hypotheses of G3a and G3b for the code about the run
-      ∧ toWorld Toy.toyD Toy.toyRent s = r.final
-      ∧ r.WitnessesFor wit
+      ∧ toWorld Toy.toyD Toy.toyRent s = specRun.final
+      ∧ specRun.WitnessesFor wit
       -- for every way to withdraw 2 lamports
       ∧ ∀ payout feeAmount : ℕ,
-        Spec.Goals.WithdrawalWay r.final.state.config 2 payout feeAmount →
+        Spec.Goals.WithdrawalWay specRun.final.state.config 2 payout feeAmount →
         ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
           let inputs := toInputs tx
           -- the hypotheses of G3a for the code about the `transact` instruction
           ReachesProgram Toy.toyD s tx.accounts tx.args.proof ∧ SameRent Toy.toyRent sysvarRent
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
-          ∧ Spec.HonestSpend r wit inputs witness k
-          ∧ Spec.LimitsNotHit r.final inputs
+          ∧ Spec.HonestSpend specRun wit inputs witness k
+          ∧ Spec.LimitsNotHit specRun.final inputs
           -- a real spend
           ∧ witness.inAmt 0 ≠ 0
           -- the further hypotheses of G3b for the code: it spends 2 lamports, using that way
@@ -344,7 +344,7 @@ theorem liveness_code_nonvacuous
           ∧ inputs.extAmt = -(payout : ℤ) ∧ inputs.f = feeAmount
           -- the code accepts it
           ∧ Accepts Toy.toyD s (tx.env sysvarRent) tx.instruction :=
-  Toy.toy_G3_code_nonvacuous h64
+  Toy.examples_liveness_code_nonvacuous h64
 
 end
 

@@ -1,4 +1,4 @@
-import Connection.Mapping
+import Connection.ConnectionVocabulary
 open Aeneas Aeneas.Std Result
 
 /-! # Assumptions about the code model
@@ -40,16 +40,16 @@ structure TransactAssumptions (d : CodeModel.Deployment) (ctx : CodeModel.TxCont
       the signer is neither the pool nor a new nullifier account. -/
   pdasDoNotSign : ∀ seeds, d.pda seeds ∉ ctx.signers
   /-- If the proof verifies, its two input nullifiers differ (about
-      `circuits/transaction2.circom`). Only the circuit enforces this, not the program or Anchor
-      (finding I1). Spec: `RelationS.noDuplicateNullifiers` (by T0). -/
+      `circuits/transaction2.circom`). Only the circuit enforces this, not the program or
+      Anchor. Spec: `RelationS.noDuplicateNullifiers` (by T0). -/
   distinctNullifiers : CodeModel.Groth16Sound d.crypto NullifiersDiffer {proof}
 
-/-- `TransactAssumptionsInRun d events` (assumption, for a code run): `TransactAssumptions` holds
-    for every `transact` instruction that the code run `events` accepted. -/
-def TransactAssumptionsInRun (d : CodeModel.Deployment) (events : List CodeModel.Event) : Prop :=
-  ∀ event ∈ events,                                       -- for every event of the code run,
+/-- `TransactAssumptionsInRun d steps` (assumption, for a code run): `TransactAssumptions` holds
+    for every `transact` instruction that the code run `steps` accepted. -/
+def TransactAssumptionsInRun (d : CodeModel.Deployment) (steps : List RunStep) : Prop :=
+  ∀ step ∈ steps,                                         -- for every step of the code run,
     ∀ txEnv accounts proof extAmount fee out1 out2 emitted,
-      event = .program txEnv (.transact accounts proof extAmount fee out1 out2) emitted →
+      step.event = .program txEnv (.transact accounts proof extAmount fee out1 out2) emitted →
                                                           -- if it is a `transact` instruction:
         TransactAssumptions d txEnv.toTxContext proof     -- these assumptions hold
 
@@ -59,11 +59,20 @@ variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
 
 /-- `PairingLaws e` (assumption, about the `alt_bn128` pairing): `e(-a, b) = e(a, b)⁻¹`. True of
     the BN254 optimal ate pairing. Needed for the verifier bridge: the code checks
-    `e(-A, B) · e(α, β) · e(vkX, γ) · e(C, δ) = 1`, the spec `e(A, B) = e(α, β) · e(vkX, γ) · e(C, δ)`. -/
+    `e(-A, B) · e(α, β) · e(vkX, γ) · e(C, δ) = 1`, the spec
+    `e(A, B) = e(α, β) · e(vkX, γ) · e(C, δ)`. -/
 structure PairingLaws (e : G1 → G2 → GT) : Prop where
   neg_left : ∀ (a : G1) (b : G2), e (-a) b = (e a b)⁻¹
 
 end
+
+/-- `RentIsPositive rent` (assumption, about Solana's runtime): every rent amount is positive.
+    `rent n` is the minimum balance an account with `n` bytes of data must hold (Solana's
+    rent-exempt minimum, `Rent::minimum_balance`). True on Solana: even an account with no data
+    must hold a positive balance (Solana counts 128 bytes of account metadata, at a positive
+    price). With `SameRent`, this gives the Code Model's `TxEnv.RentPositive`. Soundness needs
+    only this; completeness needs all of `RuntimeFacts`. -/
+def RentIsPositive (rent : Nat → U64) : Prop := ∀ n, 0 < (rent n).val
 
 /-- `RuntimeFacts rent` (assumption, about Solana's runtime): `usize` is 64 bits, and every rent
     amount is positive. Both are fixed by the runtime, not by a Solana transaction or a chain
@@ -72,12 +81,8 @@ structure RuntimeFacts (rent : Nat → U64) : Prop where
   /-- `usize` is 64 bits. SOLANA FACT: the program runs on 64-bit SBF. Not provable: Aeneas's
       `Usize.max` depends on the platform running Lean. -/
   usize64 : Usize.max = 2^64 - 1
-  /-- Every rent amount is positive. `rent n` is the minimum balance an account with `n` bytes of
-      data must hold (Solana's rent-exempt minimum, `Rent::minimum_balance`).
-      SOLANA FACT: even an account with no data must hold a positive balance (Solana counts 128
-      bytes of account metadata, at a positive price). With `SameRent`, this gives core-model's
-      `TxEnv.RentPositive`. -/
-  rentPositive : ∀ n, 0 < (rent n).val
+  /-- Every rent amount is positive (`RentIsPositive`). -/
+  rentPositive : RentIsPositive rent
 
 /-! ## For completeness only
 
@@ -108,7 +113,8 @@ def g1At (C : CodeModel.AltBn128Contracts s G1 G2 GT) {n : Usize} (input : Std.A
   -- cut out bytes `offset .. offset+63`, and decode them as the syscalls do.
   C.decodeG1 (CodeModel.bytesAt input offset 64#usize h)
 
-/-- `g2At C input offset`: the G2 point in bytes `offset .. offset+127`, as the pairing syscall reads it. -/
+/-- `g2At C input offset`: the G2 point in bytes `offset .. offset+127`, as the pairing syscall
+    reads it. -/
 -- Given the syscalls' contracts `C`, a syscall input of `n` bytes, and a starting byte `offset`:
 def g2At (C : CodeModel.AltBn128Contracts s G1 G2 GT) {n : Usize} (input : Std.Array U8 n)
     (offset : Nat)

@@ -4,7 +4,6 @@
 |---|---|---|
 | L1 | Documented internal transfers are rejected | Low |
 | F7 | A root can be evicted before an honest proof lands | Informational |
-| I1 | Only the circuit keeps a transaction's two input nullifiers distinct | Informational |
 | A0 | The verifier mixes two encodings of a curve point | Informational |
 
 ## L1. Documented internal transfers are rejected
@@ -28,18 +27,6 @@ attacker about 50 transactions.
 
 A larger window narrows this. Note that proving against an old root reveals that the note is
 older than that root, which shrinks its anonymity set.
-
-## I1. Only the circuit keeps a transaction's two input nullifiers distinct
-
-Neither the program nor Anchor's account checks reject a transaction whose two input
-nullifiers are equal. The accounts `nullifier2` and `nullifier3` only stop a nullifier being
-reused in the other slot by a later transaction: with equal nullifiers, `nullifier2` has the
-address of `nullifier0`, and Anchor checks it before creating `nullifier0`. The circuit does
-enforce distinct nullifiers. If it ever did not, one note could be spent twice in a single
-transaction and its amount counted twice.
-
-Recommendation: add `require!(proof.input_nullifiers[0] != proof.input_nullifiers[1])` to
-`transact`, so this no longer depends on the circuit alone.
 
 ## A0. The verifier mixes two encodings of a curve point
 

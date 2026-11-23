@@ -108,34 +108,6 @@ theorem transact_refines_verified [Spec.PoseidonHashes] [Spec.Sha]
   exact transact_refines hstep hashes wf txAssumptions hrentPos newAddressesDiffer rentFixed
     (fun hv => verifier_bridge d.crypto C laws proof hv a extAmount fee out1 out2) rfl
 
-/-- `transact_refines_between` with the verifier bridge in place of `hProofValid`. -/
-theorem transact_refines_between_verified [Spec.PoseidonHashes] [Spec.Sha]
-    {d : Deployment} {rent : Nat → U64} {s s' : State} {tx : TxEnv}
-    {a : TransactAccounts} {proof : zkcash_core.transact.Proof} {extAmount : I64} {fee : U64}
-    {out1 out2 : Slice U8} {events : List CommitmentData}
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hstep : step d s tx (.transact a proof extAmount fee out1 out2) = .ok (s', events))
-    (hashes : HashesAgree d)
-    (wf : WellFormed d s)
-    (txAssumptions : TransactAssumptions d tx.toTxContext proof) (hrentPos : tx.RentPositive)
-    (newAddressesDiffer : NewNullifierAddressesDiffer d proof)
-    (rentFixed : tx.minimumBalance = some rent) :
-    withSyscallSpec C in
-    let inputs := toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩
-    ∃ b₁ : Spec.UpdatedValuesBetweenTransacts, b₁.Allowed (toWorld d rent s) ∧
-      ∃ b₂ : Spec.UpdatedValuesBetweenTransacts,
-      Spec.transact inputs ((toWorld d rent s).withUpdatedValues b₁)
-        ((toWorld d rent s').withUpdatedValues b₂) ∧
-      (Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s')).Allowed
-        ((toWorld d rent s').withUpdatedValues b₂) ∧
-      b₁.adminChanges = [] ∧
-      b₁.balances (toPubkey d.poolAddress) = s.lamports d.poolAddress ∧
-      b₂.config = (toWorld d rent s').state.config ∧
-      b₂.balances (toPubkey d.poolAddress) = s'.lamports d.poolAddress := by
-  withSyscallSpec C
-  exact transact_refines_between hstep hashes wf txAssumptions hrentPos newAddressesDiffer rentFixed
-    (fun hv => verifier_bridge d.crypto C laws proof hv a extAmount fee out1 out2) rfl
-
 end
 
 end Connection

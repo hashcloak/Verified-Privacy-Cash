@@ -1,4 +1,4 @@
-import Connection.Mapping
+import Connection.ConnectionVocabulary
 open Aeneas Aeneas.Std PrivacyCash.Model
 
 /-! # Definitions used only inside the proofs (not for review)
@@ -60,13 +60,6 @@ def toSlice (bs : Spec.Bytes) : Slice U8 :=
 def TreeShape (t : zkcash_core.merkle_tree.MerkleTreeAccount) : Prop :=
   t.height.val = 26 ∧ t.root_history_size.val = 100 ∧ t.root_index.val < 100
 
-/-- `nullifierAddrOf d`: `toWorld`'s nullifier account addresses, which do not depend on the
-    state or the rent (`toWorld_nullifierAddr`). -/
-def nullifierAddrOf (d : Deployment) (i : Fin 2) (b : Spec.Bytes) : Spec.Pubkey :=
-  match toArray 32#usize b with
-  | some n => toPubkey (d.nullifierAddress i n)
-  | none => 0
-
 theorem toWorld_nullifierAddr (d : Deployment) (rent : Nat → U64) (s : State) :
     (toWorld d rent s).state.nullifierAddr = nullifierAddrOf d := rfl
 
@@ -102,5 +95,110 @@ theorem CodeRun.env {d : Deployment} {s s' s'' : State} {steps : List RunStep}
     (h : EnvStep d.programId s s') (rest : CodeRun d s' steps s'') :
     CodeRun d s (⟨s, .env, s'⟩ :: steps) s'' :=
   .cons h rest
+
+/-- Splits a code run at one of its steps: the steps before it form a code run to the state
+    before it, the step itself is a step of the code, and the steps after it form a code run
+    from the state after it. -/
+theorem CodeRun.split {d : Deployment} {s₀ sₙ : State} {earlier later : List RunStep}
+    {step : RunStep} (h : CodeRun d s₀ (earlier ++ step :: later) sₙ) :
+    CodeRun d s₀ earlier step.before ∧ EventStep d step.before step.event step.after ∧
+      CodeRun d step.after later sₙ := by
+  induction earlier generalizing s₀ with
+  | nil =>
+    cases h with
+    | cons he hrest => exact ⟨.nil _, he, hrest⟩
+  | cons x earlier ih =>
+    cases h with
+    | cons he hrest =>
+      obtain ⟨h1, h2, h3⟩ := ih hrest
+      exact ⟨.cons he h1, h2, h3⟩
+
+/-- `eventsOf steps`: the events of the steps `steps`, in order (the Code Model's `Run` is over
+    events). -/
+def eventsOf (steps : List RunStep) : List Event :=
+  steps.map RunStep.event
+
+theorem mem_eventsOf {steps : List RunStep} {e : Event} :
+    e ∈ eventsOf steps ↔ ∃ step ∈ steps, step.event = e :=
+  List.mem_map
+
+theorem eventsOf_append (l l' : List RunStep) : eventsOf (l ++ l') = eventsOf l ++ eventsOf l' :=
+  List.map_append ..
+
+theorem adminChanges_append (d : Deployment) (l l' : List RunStep) :
+    adminChanges d (l ++ l') = adminChanges d l ++ adminChanges d l' := by
+  simp [adminChanges, List.filterMap_append]
+
+theorem toTxInputs_append (l l' : List RunStep) :
+    toTxInputs (l ++ l') = toTxInputs l ++ toTxInputs l' := by
+  simp [toTxInputs, List.filterMap_append]
+
+/-! ## The data of a mapped code run -/
+
+section
+variable {d : CodeModel.Deployment} {rent : Nat → U64} {steps : List RunStep}
+  {sₙ : CodeModel.State} {p : SpecRunData}
+
+/-- What `toSpecRunData` returns, when it returns something. -/
+theorem toSpecRunData_some (h : toSpecRunData d rent steps sₙ = some p) :
+    ∃ before txEnv a em after,
+      steps.filter RunStep.isInitialize = [⟨before, .program txEnv (.initialize a) em, after⟩] ∧
+      p = { params := toInitParamsData d rent txEnv a after
+            txs := toTxInputs steps
+            ws := worldAfterTransacts d rent (startWorldOf d rent after) steps
+            updatedValues := fun j => ⟨(worldBeforeTransact d rent steps sₙ j).balances,
+              (worldBeforeTransact d rent steps sₙ j).state.config,
+              adminChangesBefore d steps j⟩ } := by
+  unfold toSpecRunData at h
+  split at h
+  · rename_i before txEnv a em after hf
+    exact ⟨before, txEnv, a, em, after, hf, (Option.some.inj h).symm⟩
+  · cases h
+
+theorem txs_of_toSpecRunData (h : toSpecRunData d rent steps sₙ = some p) :
+    p.txs = toTxInputs steps := by
+  obtain ⟨-, -, -, -, -, -, rfl⟩ := toSpecRunData_some h; rfl
+
+theorem updatedValues_of_toSpecRunData (h : toSpecRunData d rent steps sₙ = some p) (j : ℕ) :
+    p.updatedValues j = ⟨(worldBeforeTransact d rent steps sₙ j).balances,
+      (worldBeforeTransact d rent steps sₙ j).state.config, adminChangesBefore d steps j⟩ := by
+  obtain ⟨-, -, -, -, -, -, rfl⟩ := toSpecRunData_some h; rfl
+
+theorem pool_of_toSpecRunData (h : toSpecRunData d rent steps sₙ = some p) :
+    p.params.deployment.pool = toPubkey d.poolAddress ∧
+      p.params.deployment.rentExemptMin = (rent CodeModel.treeTokenAccountSpace).val := by
+  obtain ⟨-, -, -, -, -, -, rfl⟩ := toSpecRunData_some h; exact ⟨rfl, rfl⟩
+
+end
+
+/-! ## The deployment's part of the start parameters, field by field -/
+
+section
+variable {params : Spec.InitParams} {d : CodeModel.Deployment} {rent : Nat → U64}
+  (h : params.deploymentData = toDeploymentData d rent)
+include h
+
+theorem deployment_pool : params.pool = toPubkey d.poolAddress :=
+  congrArg DeploymentData.pool h
+theorem deployment_nullifierAddr : params.nullifierAddr = nullifierAddrOf d :=
+  congrArg DeploymentData.nullifierAddr h
+theorem deployment_treeAccount : params.treeAccount = toPubkey d.treeAddress :=
+  congrArg DeploymentData.treeAccount h
+theorem deployment_configAccount : params.configAccount = toPubkey d.configAddress :=
+  congrArg DeploymentData.configAccount h
+theorem deployment_rentExemptMin :
+    params.rentExemptMin = (rent CodeModel.treeTokenAccountSpace).val :=
+  congrArg DeploymentData.rentExemptMin h
+theorem deployment_nullifierRent :
+    params.nullifierRent = (rent CodeModel.nullifierAccountSpace).val :=
+  congrArg DeploymentData.nullifierRent h
+theorem deployment_treeRent : params.treeRent = (rent CodeModel.treeAccountSpace).val :=
+  congrArg DeploymentData.treeRent h
+theorem deployment_configRent : params.configRent = (rent CodeModel.globalConfigSpace).val :=
+  congrArg DeploymentData.configRent h
+theorem deployment_admin : params.admin = d.adminPubkey.map toPubkey :=
+  congrArg DeploymentData.admin h
+
+end
 
 end Connection

@@ -1,4 +1,5 @@
 import Connection.Proofs.StepComplete
+import Connection.Proofs.RunMapsToSpec
 import Connection.Proofs.ToyComplete
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
@@ -122,21 +123,28 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     cases hm
     rfl
-  have hspec := code_run_is_spec_run_pf toyGenesis hpath₁ hpid toyC toyLaws toyHashesAgree runFacts₁
-    outside₁
-  rcases hspec with ⟨hno, -⟩ | ⟨params, r₀, hr₀⟩
+  rcases (mapInv_of_runFacts (C := toyC) toyLaws hpid toyHashesAgree toyGenesis hpath₁ runFacts₁
+    outside₁).2 with ⟨hno, -⟩ | ⟨-, params, hmap⟩
   · obtain ⟨⟨t, ht⟩, -⟩ := hi₁
     exact absurd ht (hno.1 _ t)
-  have htx₀ := hr₀.txs
-  obtain ⟨b₀, hb₀, -, hw₀⟩ := hr₀.final
+  obtain ⟨r₀, hr₀, -⟩ := hmap.exists_mappedRun
+  have htx₀ : r₀.txs = _ := txs_of_toSpecRunData hr₀
+  -- the stretch after `initialize`: an allowed change from `r₀`'s last world
+  have hn0 : r₀.txs.length = 0 := by rw [htx₀]; rfl
+  have hfin : r₀.final = worldAfterTransacts toyD toyRent (Spec.initWorld params)
+      [⟨toyS0, .program toyTx (.initialize toyInitA) [], s₁'⟩] 0 := by
+    unfold Spec.Run.final; rw [hn0]; exact r₀.start
+  obtain ⟨hb₀, hw₀⟩ := hmap.betweenTransacts 0 (Nat.zero_le _)
+  rw [← hfin] at hb₀ hw₀
+  replace hw₀ : toWorld toyD toyRent s₁' = r₀.final.withUpdatedValues _ := hw₀
   -- the deposit extends it
   have hdep : Spec.transact (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩)
       (toWorld toyD toyRent s₁') (toWorld toyD toyRent s₂') :=
     transact_connection_pf ⟨_, _, toyGenesis, hrun₁⟩ hpid (.program h2' toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
       depAssumptions depAddressesDiffer depOutside
   rw [hw₀] at hdep
-  obtain ⟨r, hrtx, hrf, -⟩ := r₀.snoc b₀ hb₀ _ _ hdep
-  have htx₀' : r₀.txs = [] := by rw [htx₀]; simp [eventsOf, runTxs, stepTxs]
+  obtain ⟨r, hrtx, hrf, -⟩ := r₀.snoc _ hb₀ _ _ hdep
+  have htx₀' : r₀.txs = [] := by rw [htx₀]; rfl
   have hrtx' : r.txs = [toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩] := by
     rw [hrtx, htx₀']; rfl
   have hfinal : toWorld toyD toyRent s₂' = r.final := hrf.symm

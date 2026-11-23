@@ -1,4 +1,4 @@
-import Connection.NonVacuityStatements
+import Connection.Proofs.Examples
 open Aeneas Aeneas.Std Result
 
 /-! # Findings
@@ -56,19 +56,17 @@ attribute [local instance] Toy.toyPoseidon Toy.toySpecSha
 /-- **FINDING L1, counterexample: the spec allows an internal transfer the code rejects.** In the
     example deployment (`Proofs/Toy.lean`), after `initialize`, an internal transfer (amount 0,
     fee 0) meets every hypothesis of `transact_complete_except_L1_A0` except "not L1"
-    (`ExampleHypotheses`; it is not A0, and no address collision occurs). The spec allows it;
-    the code rejects it. -/
+    (`TransactCompleteHypotheses`; it is not A0, and no address collision occurs). The spec
+    allows it; the code rejects it. -/
 theorem transact_complete_fails_for_internal_transfer
     (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
     ∃ s : CodeModel.State,
-      ExampleHypotheses s Toy.l1Tx
-      ∧ Toy.l1Tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
+      TransactCompleteHypotheses Toy.toyD Toy.toyRent Toy.toyC Toy.l1Tx
+        Toy.toyTx.minimumBalance s
+      ∧ Toy.l1Tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 -- not A0
       ∧ SpecAllows (d := Toy.toyD) Toy.toyC Toy.toyRent s Toy.l1Tx
       ∧ ¬ Accepts Toy.toyD s (Toy.l1Tx.env Toy.toyTx.minimumBalance) Toy.l1Tx.instruction :=
-  let ⟨s, hrun, hi, hp, hs, _, _, pre⟩ := Toy.toy_complete_examples
-  ⟨s, ⟨Toy.toyProgramNotSystem, Toy.toyLaws, Toy.toyHashesAgree, Toy.toyCryptoSucceeds, Toy.toyRuntime h64, hp,
-    noCollision_of_free (Toy.toy_collisionFree _ _), rfl, Toy.depA_listed _ _, hs,
-    ⟨_, _, Toy.toyGenesis, hrun⟩, hi⟩, Toy.alpha_ne_zeros, pre, code_rejects_internal_transfer rfl⟩
+  Toy.examples_transact_complete_fails_for_internal_transfer h64
 
 /-- **FINDING A0, counterexample: the spec allows a zero `proof_a` the code rejects.** Excluding L1
     is not enough. In the same chain state, a deposit of 2 lamports (not L1) with a `proof_a` of 64
@@ -77,15 +75,12 @@ theorem transact_complete_fails_for_internal_transfer
 theorem transact_complete_fails_for_zero_proof_a
     (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
     ∃ s : CodeModel.State,
-      ExampleHypotheses s Toy.a0Tx
-      ∧ Toy.a0Tx.args.extAmount.val ≠ 0
+      TransactCompleteHypotheses Toy.toyD Toy.toyRent Toy.toyC Toy.a0Tx
+        Toy.toyTx.minimumBalance s
+      ∧ Toy.a0Tx.args.extAmount.val ≠ 0                    -- not L1
       ∧ SpecAllows (d := Toy.toyD) Toy.toyC Toy.toyRent s Toy.a0Tx
       ∧ ¬ Accepts Toy.toyD s (Toy.a0Tx.env Toy.toyTx.minimumBalance) Toy.a0Tx.instruction :=
-  let ⟨s, hrun, hi, hp, hs, _, pre, _⟩ := Toy.toy_complete_examples
-  ⟨s, ⟨Toy.toyProgramNotSystem, Toy.toyLaws, Toy.toyHashesAgree, Toy.toyCryptoSucceeds, Toy.toyRuntime h64, hp,
-    noCollision_of_free (Toy.toy_collisionFree _ _), rfl, Toy.depA_listed _ _, hs,
-    ⟨_, _, Toy.toyGenesis, hrun⟩, hi⟩, by simp, pre,
-    code_rejects_zero_proof_a (by simp [Toy.toyProof, Toy.zeros64, Std.Array.repeat_val])⟩
+  Toy.examples_transact_complete_fails_for_zero_proof_a h64
 
 end
 

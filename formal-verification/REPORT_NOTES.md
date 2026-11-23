@@ -33,11 +33,11 @@ slot. The signer pays each new account only what its address is missing to hold 
 pre-funded addresses and payments into nullifier accounts are ordinary balance changes.
 `transact_connection` excludes no Solana detail.
 
-**The spec run is the code run's own.** `IsRunOf` fixes the spec run to what the code run did: what
-`initialize` set up, each spec transaction, the chain's state and pool balance around each spec
-transaction, and each admin instruction with the signers of its Solana transaction. The one thing it
-leaves open mid-run is the balances of accounts other than the pool, which the next allowed change
-sets. So `onlyAuthoritiesChangeConfig_code` (G5a) says of the code run's own admin instructions that
+**The spec run is the code run, mapped.** `run_connection` concludes that a spec run exists that is
+the code run mapped (`toSpecRunData`): its worlds are the code run's own chain states, mapped by
+`toWorld`: the full world after `initialize`, the full worlds around each `transact` instruction,
+and each stretch between them, with its admin instructions and the signers of their Solana
+transactions. Being a spec run, it obeys the spec's rules on these mapped worlds, and it is unique. So `onlyAuthoritiesChangeConfig_code` (G5a) says of the code run's own admin instructions that
 each was signed by the initializer, and a missing signer check would make it false.
 
 **Admins and withdrawals.** G3b shows that after any admin changes, a way to withdraw at least 2
@@ -131,7 +131,8 @@ signers, the accounts, the proof's bytes and its seven public inputs, the amount
 encrypted outputs. Soundness (`transact_connection`, `run_connection`) assumes only two things about
 them:
 - no program-derived address signs (`TransactAssumptions.pdasDoNotSign`), a Solana fact;
-- the proof does not break the circuit (`TransactAssumptions.distinctNullifiers`, finding I1), a cryptographic assumption.
+- the proof does not break the circuit (`TransactAssumptions.distinctNullifiers`: only the circuit keeps the two input
+  nullifiers distinct; the program does not check it), a cryptographic assumption.
 Otherwise the conclusion allows an address collision (a break), but does not assume its absence.
 Nothing bounds the values: public inputs `≥ p`, out-of-range amounts and malformed outputs are all
 covered. The spec receives the sender's raw bytes (`pubInputBytes`, `π`, the encrypted outputs), not

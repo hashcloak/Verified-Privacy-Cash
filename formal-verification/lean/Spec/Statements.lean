@@ -209,7 +209,6 @@ it holds. -/
     - **genuine** (`GenuineInput`): it opens a leaf created by an earlier transaction (`< 2j`),
       the spender holds the note's key, and the spent note equals the note stored there; or
     - **a hash break** (`HashBreakInSpend`) occurs. -/
--- E: ok
 def SpendsAreGenuine {w0 : World} (r : Run w0) (wit : ℕ → Witness) : Prop :=
   -- For all txs, for both input amounts when they are an actual spend (not 0):
   ∀ j < r.txs.length, ∀ i : Fin 2, (wit j).inAmt i ≠ 0 →
@@ -224,7 +223,6 @@ def SpendsAreGenuine {w0 : World} (r : Run w0) (wit : ℕ → Witness) : Prop :=
 Why this is the right statement: each of the three attacks makes the spent note differ from
 the stored one. The stored note is taken from the accepted transactions themselves, not
 chosen freely. -/
--- E: ok
 theorem spends_are_genuine
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params))                           -- [attacker] any history
@@ -249,7 +247,6 @@ transaction. -/
       failure case of G1a);
     - **two secret keys for the same public key:** the two spends use different secret keys
       with the same public key (`H1Collision`). -/
--- E: ok
 def NoDoubleSpend {w0 : World} (r : Run w0) (wit : ℕ → Witness) : Prop :=
   -- For any two inputs in the run that spend the same note,
   ∀ j < r.txs.length, ∀ j' < r.txs.length, ∀ i i' : Fin 2, DoubleSpend wit j i j' i' →
@@ -261,7 +258,6 @@ def NoDoubleSpend {w0 : World} (r : Run w0) (wit : ℕ → Witness) : Prop :=
 Why this is the right statement: by G1a every spend opens the leaf holding exactly the note
 it spends, so "a note is spent twice" means "two inputs open the same leaf". The two inputs
 are any pair in the run, so both later and same-transaction re-spends are covered. -/
--- E: ok
 theorem no_double_spend
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params))                           -- [attacker] any history
@@ -301,7 +297,6 @@ Guards against:
     - **backed:** pool SOL = value of the unspent notes + initial rent reserve + donations
       (`r.donated`: SOL sent straight to the pool, outside `transact`); or
     - **a hash break** (`BreakInSomeSpend`) occurs. -/
--- E: ok
 def PoolBacksNotes (params : InitParams) (r : Run (initWorld params)) (wit : ℕ → Witness) : Prop :=
   (r.final.poolBalance : ℤ) = params.rentExemptMin + ∑ pos ∈ r.unspent wit, leafValue wit pos + r.donated
   ∨ BreakInSomeSpend r wit
@@ -313,7 +308,6 @@ Why this is the right statement:
   them, so the statement compares exactly those two.
 - **an equality, not `≥`:** it rules out both inflation and leaks. With `≥`, donations
   could hide SOL leaking out of the pool; counting them exactly closes that gap. -/
--- E: ok
 theorem balance
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params))                           -- [attacker] any history
@@ -337,7 +331,6 @@ G1d says it is the owner's *own* key, unless someone found a second key with the
     - **the owner's key:** the input's secret key is `skOwner`; or
     - **a hash break:** a `HashBreakInSpend` occurs, or `skOwner` and the input's key
       collide under `H1`. -/
--- E: ok
 def OnlyOwnerSpends {w0 : World} (r : Run w0) (wit : ℕ → Witness) : Prop :=
   ∀ j < r.txs.length, ∀ i : Fin 2, ∀ skOwner,
     -- if it is a real spend (input amount not 0)
@@ -347,7 +340,6 @@ def OnlyOwnerSpends {w0 : World} (r : Run w0) (wit : ℕ → Witness) : Prop :=
     (wit j).inSk i = skOwner ∨ HashBreakInSpend r wit j i ∨ H1Collision skOwner ((wit j).inSk i)
 
 /-- **G1d.** `OnlyOwnerSpends` holds in every run from a freshly initialized pool.-/
--- E: ok
 theorem honest_note_spent_only_with_owner_key
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params))                           -- [attacker] any history
@@ -378,7 +370,6 @@ as the honest owner chose. This is intended: it lets relayers submit transaction
     the serialized external data determines every field.
     These checks are needed since the tx has not been processed, only submitted.
     -/
--- E: ok
 def ExtDataWellFormed (T : TxInputs) : Prop :=
   externalDataBound T ∧ amountsInRange T.extAmt T.f ∧ encOutsFit T
 
@@ -390,7 +381,6 @@ def ExtDataWellFormed (T : TxInputs) : Prop :=
       fee, fee recipient and token; or
     - **a hash break** (`Sha256Collision`): `sha256` collides on their serialized external
       data. -/
--- E: ok
 def SamePayout (T T' : TxInputs) : Prop :=
   -- Either the same payout (only the signer may differ, not the beneficiaries)
   -- (this covers the fields of `TxInputs` that are not public inputs)
@@ -405,7 +395,6 @@ def SamePayout (T T' : TxInputs) : Prop :=
     Why this is the right statement: copying or re-randomizing a proof needs no secrets but
     keeps its public inputs, which include the hash of the external data, which fixes all
     fields. -/
--- E: ok
 theorem same_public_inputs_same_external_data
     (T : TxInputs)                                         -- [premise] an honest transaction, seen
                                                            --   but not yet accepted
@@ -434,7 +423,6 @@ witnesses. -/
 
 /-- **G2b.** Two witnesses that reveal the same nullifier hold the same secret key, or a
     hash collision occurs. -/
--- E: ok
 theorem shared_nullifier_requires_owner_key
     (x : PubInputs) (w : Witness) (hRel : RelationS x w)   -- [premise] the honest transaction's
                                                            --   statement and its owner's witness

@@ -93,17 +93,6 @@ theorem checkPublicAmount_L1 :
   · rw [checkPublicAmount_eq]; simp
   · simp [Spec.pubAmtConsistent, Spec.amountsInRange, hz]
 
-theorem checkPublicAmount_not_square :
-    ¬ ∀ (extAmount : I64) (fee : U64) (pa : Std.Array U8 32#usize),
-      zkcash_core.utils.check_public_amount arkFr extAmount fee pa
-        = ok (decide (Spec.pubAmtConsistent extAmount.val fee.val (toF pa) ∧ Spec.amountsInRange extAmount.val fee.val)) := by
-  intro h
-  obtain ⟨h1, h2⟩ := checkPublicAmount_L1
-  have := (h 0#i64 0#u64 zeroBytes).symm.trans h1
-  rw [decide_eq_true h2] at this
-  exact absurd (Result.ok_injective this) (by decide)
-
-
 /-! ## `is_known_root` ↔ `rootKnown` -/
 
 /-- `PartialEqArray.eq` on bytes is array equality (via Aeneas's slice lemma). -/
@@ -567,23 +556,5 @@ theorem validateFee_iff (extAmt : I64) (fee : U64) (c : zkcash_core.admin.Global
         unfold zkcash_core.utils.validate_fee
         rw [if_neg hpos, if_neg hneg]
       rw [hcode]; simp [hz]
-
-/-- `validate_fee` checks `feeSufficient` and `amountsInRange`. -/
-theorem validateFee_eq_spec (extAmt : I64) (fee : U64) (c : zkcash_core.admin.GlobalConfig)
-    (t : zkcash_core.merkle_tree.MerkleTreeAccount)
-    (hd : c.deposit_fee_rate.val ≤ 10000) (hw : c.withdrawal_fee_rate.val ≤ 10000)
-    (hm : c.fee_error_margin.val ≤ 10000) :
-    zkcash_core.utils.validate_fee extAmt fee c.deposit_fee_rate c.withdrawal_fee_rate
-        c.fee_error_margin = ok (.Ok ()) ↔
-      Spec.feeSufficient (toConfig c t) extAmt.val fee.val ∧
-        Spec.amountsInRange extAmt.val fee.val := by
-  rw [validateFee_iff extAmt fee c t hd hw hm]
-  have hlo : -2 ^ 63 ≤ extAmt.val := by scalar_tac
-  have hhi : extAmt.val < 2 ^ 63 := by scalar_tac
-  have hfee : fee.val < 2 ^ 64 := by scalar_tac
-  simp only [Spec.amountsInRange]
-  constructor
-  · rintro ⟨h1, h2⟩; exact ⟨h2, by omega, hhi, hfee⟩
-  · rintro ⟨h2, h1, -, -⟩; exact ⟨by omega, h2⟩
 
 end Connection

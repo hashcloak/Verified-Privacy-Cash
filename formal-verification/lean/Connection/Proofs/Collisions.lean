@@ -1,4 +1,5 @@
 import Connection.Hypotheses
+import Connection.Proofs.Basic
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 /-! # Distinct addresses, inside the proofs (not for review)
@@ -103,38 +104,53 @@ structure RunFacts (d : Deployment) (events : List Event) : Prop where
   eachStep : ∀ tx ix em, .program tx ix em ∈ events → StepFacts d tx ix
 
 /-- Without an address collision, the code run's assumptions give its facts. -/
-theorem RunFacts.of_assumptions {d : Deployment} {events : List Event}
-    (everyTxAssumptions : TransactAssumptionsInRun d events)
-    (h : ¬ AddressCollision d (proofsIn events)) :
-    RunFacts d events where
+theorem RunFacts.of_assumptions {d : Deployment} {steps : List RunStep}
+    (everyTxAssumptions : TransactAssumptionsInRun d steps)
+    (h : ¬ AddressCollision d (proofsIn steps)) :
+    RunFacts d (eventsOf steps) where
   fixedAddressesDiffer := fixedDistinct_of_noCollision h
   eachStep := by
     intro tx ix em hm
+    obtain ⟨step, hs, he⟩ := mem_eventsOf.mp hm
     cases ix with
     | transact a proof ext fee out1 out2 =>
-      exact ⟨everyTxAssumptions _ hm tx a proof ext fee out1 out2 em rfl,
+      exact ⟨everyTxAssumptions step hs tx a proof ext fee out1 out2 em he,
         newDiffer_of_noCollision
-          (show proof ∈ proofsIn events from ⟨tx, a, ext, fee, out1, out2, em, hm⟩) h⟩
+          (show proof ∈ proofsIn steps from ⟨step, hs, tx, a, ext, fee, out1, out2, em, he⟩) h⟩
     | _ => trivial
 
 /-- The facts give the assumptions (they only drop distinct addresses). -/
-theorem RunFacts.toAssumptions {d : Deployment} {events : List Event} (h : RunFacts d events) :
-    TransactAssumptionsInRun d events := by
-  rintro _ hm tx a _ ext fee out1 out2 em rfl
-  exact (h.eachStep tx (.transact a _ ext fee out1 out2) em hm).1
+theorem RunFacts.toAssumptions {d : Deployment} {steps : List RunStep}
+    (h : RunFacts d (eventsOf steps)) : TransactAssumptionsInRun d steps := by
+  intro step hs tx a _ ext fee out1 out2 em he
+  exact (h.eachStep tx (.transact a _ ext fee out1 out2) em (mem_eventsOf.mpr ⟨step, hs, he⟩)).1
 
 /-- No collision in a code run whose fixed seeds and transactions' seeds derive distinct
     addresses. -/
-theorem noRunCollision {d : Deployment} {events : List Event}
+theorem noRunCollision {d : Deployment} {steps : List RunStep}
     (hf : DistinctAddresses d.toAddresses
       {d.pdaInput merkleTreeSeeds, d.pdaInput treeTokenSeeds, d.pdaInput globalConfigSeeds})
     (h : ∀ tx a proof ext fee out1 out2 em,
-      Event.program tx (.transact a proof ext fee out1 out2) em ∈ events →
+      Event.program tx (.transact a proof ext fee out1 out2) em ∈ eventsOf steps →
       TransactAddressesDistinct d proof) :
-    ¬ AddressCollision d (proofsIn events) := by
-  rintro (hc | ⟨proof, ⟨tx, a, ext, fee, out1, out2, em, hm⟩, hc⟩)
+    ¬ AddressCollision d (proofsIn steps) := by
+  rintro (hc | ⟨proof, ⟨step, hs, tx, a, ext, fee, out1, out2, em, he⟩, hc⟩)
   · exact noCollision_of_distinct hf hc
-  · exact noCollision_of_distinct (h _ _ _ _ _ _ _ _ hm) hc
+  · exact noCollision_of_distinct (h _ _ _ _ _ _ _ _ (mem_eventsOf.mpr ⟨step, hs, he⟩)) hc
+
+/-- `SameRentInRun`, over the code run's events. -/
+theorem SameRentInRun.events {rent : Nat → U64} {steps : List RunStep}
+    (h : SameRentInRun rent steps) :
+    ∀ tx ix em, Event.program tx ix em ∈ eventsOf steps → SameRent rent tx.minimumBalance := by
+  intro tx ix em hm
+  obtain ⟨step, hs, he⟩ := mem_eventsOf.mp hm
+  exact h step hs tx ix em he
+
+/-- `SameRentInRun`, from the code run's events. -/
+theorem SameRentInRun.of_events {rent : Nat → U64} {steps : List RunStep}
+    (h : ∀ tx ix em, Event.program tx ix em ∈ eventsOf steps → SameRent rent tx.minimumBalance) :
+    SameRentInRun rent steps :=
+  fun step hs tx ix em he => h tx ix em (mem_eventsOf.mpr ⟨step, hs, he⟩)
 
 /-- Distinct addresses: no address collision. -/
 theorem noCollision_of_free {d : Deployment} {proof : zkcash_core.transact.Proof}

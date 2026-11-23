@@ -102,7 +102,8 @@ namespace Connection
 
 /-! ## Values -/
 
-/-- `toBytes l` (Code Model → spec): turns each code byte (`U8`) into its 8-bit vector, the spec's byte. -/
+/-- `toBytes l` (Code Model → spec): turns each code byte (`U8`) into its 8-bit vector, the
+    spec's byte. -/
 def toBytes (l : List U8) : Spec.Bytes := l.map (·.bv)
 
 /-- `toF b` (Code Model → spec): reads 32 bytes as a big-endian number and reduces it mod p, the
@@ -143,7 +144,55 @@ def toPubkey (k : CodeModel.Pubkey) : Spec.Pubkey :=
 def fromPubkey (x : Spec.Pubkey) : CodeModel.Pubkey :=
   Std.Array.from (CodeModel.leBytes32 x.toNat) (by simp [CodeModel.leBytes32])
 
-/-! ## The program's accounts -/
+/-! ## The deployment
+
+What the deployment fixes, whatever the chain state: the accounts' addresses, their rents and
+the admin key. -/
+
+/-- `nullifierAddrOf d i b` (Code Model → spec): the spec address of the nullifier account for
+    the nullifier with bytes `b`, spent as input `i`: the program's derived address
+    (`d.nullifierAddress`). It depends only on the deployment, not on the chain state. -/
+def nullifierAddrOf (d : CodeModel.Deployment) (i : Fin 2) (b : Spec.Bytes) : Spec.Pubkey :=
+  match toArray 32#usize b with
+  -- `b` is a nullifier (32 bytes): the address of its PDA
+  | some n => toPubkey (d.nullifierAddress i n)
+  -- `b` is not 32 bytes long: does not occur, since the spec's `transact` requires 32-byte
+  -- public inputs (precondition `canonicalInputs`) and the code's nullifiers are `[u8; 32]`
+  | none => 0
+
+/-- `DeploymentData`: the part of the spec's start parameters (`Spec.InitParams`) that a
+    deployment fixes: the accounts' addresses, their rents and the admin key. -/
+structure DeploymentData where
+  pool : Spec.Pubkey
+  nullifierAddr : Fin 2 → Spec.Bytes → Spec.Pubkey
+  treeAccount : Spec.Pubkey
+  configAccount : Spec.Pubkey
+  rentExemptMin : ℕ
+  nullifierRent : ℕ
+  treeRent : ℕ
+  configRent : ℕ
+  admin : Option Spec.Pubkey
+
+/-- `toDeploymentData d rent` (Code Model → spec): maps the deployment `d` to the spec's
+    deployment data. `rent` is Solana's rent-exempt minimum per account size (`SameRent` ties it
+    to each Solana transaction).
+    - the pool, tree and config accounts are the deployment's, and the nullifier accounts are at
+      the program's derived addresses (`nullifierAddrOf`);
+    - each rent is `rent` at the account's size;
+    - the admin key is the deployment's (`ADMIN_PUBKEY`). -/
+def toDeploymentData (d : CodeModel.Deployment) (rent : Nat → U64) : DeploymentData where
+  pool := toPubkey d.poolAddress
+  nullifierAddr := nullifierAddrOf d
+  treeAccount := toPubkey d.treeAddress
+  configAccount := toPubkey d.configAddress
+  rentExemptMin := (rent CodeModel.treeTokenAccountSpace).val
+  nullifierRent := (rent CodeModel.nullifierAccountSpace).val
+  treeRent := (rent CodeModel.treeAccountSpace).val
+  configRent := (rent CodeModel.globalConfigSpace).val
+  -- maps `some val` to pub key, leaves `none` as is
+  admin := d.adminPubkey.map toPubkey
+
+/-! ## Worlds -/
 
 /-- `toTree t` (Code Model → spec): from the tree account `t`, creates a spec tree. The root
     index is reduced mod 100, which never applies: `WellFormed` keeps it below 100. -/
@@ -167,8 +216,6 @@ def toConfig (c : CodeModel.GlobalConfig)
   feeErrorMargin := c.fee_error_margin.val
   maxDepositLimit := t.max_deposit_amount.val
 
-/-! ## Worlds -/
-
 /-- `nullifierAccountsOf d s` (Code Model → spec): collects every spec address `x` whose
     account (at `fromPubkey x`) is a nullifier account of the program in the chain state `s`. -/
 def nullifierAccountsOf (d : CodeModel.Deployment) (s : CodeModel.State) :
@@ -176,31 +223,23 @@ def nullifierAccountsOf (d : CodeModel.Deployment) (s : CodeModel.State) :
   -- From every possible spec address we want the ones that are a nullifier account
   Finset.univ.filter fun x => d.IsNullifierAccount s (fromPubkey x)
 
-/-- `toWorld d rent s` (Code Model → spec): from the chain state `s`, creates a spec world.
-    `rent` is Solana's rent-exempt minimum per account size (`SameRent` ties it to each Solana
-    transaction). -/
+/-- `toWorld d rent s` (Code Model → spec): from the chain state `s`, creates a spec world. The
+    addresses and rents are the deployment's (`toDeploymentData`). -/
 def toWorld (d : CodeModel.Deployment) (rent : Nat → U64) (s : CodeModel.State) :
-    Spec.World where
-  state :=
-    { tree := toTree (s.treeAccount d.treeAddress) -- ok
-      nullifierAccounts := nullifierAccountsOf d s
-      pool := toPubkey d.poolAddress
-      nullifierAddr i b :=
-        match toArray 32#usize b with
-        -- `b` is a nullifier (32 bytes): the address of its PDA
-        | some n => toPubkey (d.nullifierAddress i n)
-        -- `b` is not 32 bytes long: does not occur, since the spec's `transact` requires 32-byte
-        -- public inputs (precondition `canonicalInputs`) and the code's nullifiers are `[u8; 32]`
-        | none => 0
-      config := toConfig (s.configAccount d.configAddress)
-                  (s.treeAccount d.treeAddress)
-      treeAccount := toPubkey d.treeAddress
-      configAccount := toPubkey d.configAddress }
-  balances x := s.lamports (fromPubkey x)
-  -- The lamports the pool must keep to stay on chain (Solana's minimum for the pool's size)
-  rentExemptMin := (rent CodeModel.treeTokenAccountSpace).val
-  -- The lamports a new nullifier account must hold (Solana's minimum for its size)
-  nullifierRent := (rent CodeModel.nullifierAccountSpace).val
+    Spec.World :=
+  let dep := toDeploymentData d rent
+  let tree := s.treeAccount d.treeAddress
+  { state :=
+      { tree := toTree tree -- ok
+        nullifierAccounts := nullifierAccountsOf d s
+        pool := dep.pool
+        nullifierAddr := dep.nullifierAddr
+        config := toConfig (s.configAccount d.configAddress) tree
+        treeAccount := dep.treeAccount
+        configAccount := dep.configAccount }
+    balances x := s.lamports (fromPubkey x)
+    rentExemptMin := dep.rentExemptMin
+    nullifierRent := dep.nullifierRent }
 
 /-! ## `transact` instructions -/
 
@@ -266,20 +305,10 @@ def toInputs (tx : TransactTx) : Spec.TxInputs where
   mintAddr := toPubkey CodeModel.SOL_ADDRESS
   pubInputBytes i := toBytes ((CodeModel.publicInputs tx.args.proof)[i.val]!).val
 
-/-- `Accepts d s txEnv ix`: `step` runs instruction `ix` in the Solana transaction's environment
-    `txEnv` on the chain state `s` without error. -/
-def Accepts (d : CodeModel.Deployment) (s : CodeModel.State) (txEnv : CodeModel.TxEnv)
-    (ix : CodeModel.Instruction) : Prop :=
-  ∃ s' emitted, CodeModel.step d s txEnv ix = .ok (s', emitted)
-
-/-! ## Spec proofs as code proofs (completeness over runs)
-
-The other direction: a spec run's spec transaction becomes the code's proof argument. `toInputs`
-undoes this (proved under the spec's preconditions); `run_complete_except_L1_A0` names the
-address collisions of the code proofs obtained this way. -/
-
 /-- `fromSpecProof inputs` (spec → Code Model): from a spec transaction, creates the code's
-    proof argument. -/
+    proof argument; used for completeness over runs. `toInputs` undoes it (proved under the
+    spec's preconditions); `run_complete_except_L1_A0` names the address collisions of the code
+    proofs obtained this way. -/
 def fromSpecProof (inputs : Spec.TxInputs) : CodeModel.Proof where
   proof_a := bytesToArray 64#usize inputs.π.A
   proof_b := bytesToArray 128#usize inputs.π.B
@@ -292,25 +321,12 @@ def fromSpecProof (inputs : Spec.TxInputs) : CodeModel.Proof where
   output_commitments := Std.Array.make 2#usize
     [bytesToArray 32#usize (inputs.pubInputBytes 5), bytesToArray 32#usize (inputs.pubInputBytes 6)]
 
-/-! ## Code runs
+/-! ## Code runs as lists of steps
 
 A code run is a list of steps (`RunStep`). Each step is an event (the Code Model's `Event`: a
 program instruction in a Solana transaction, or an outside action) together with the chain states
-just before and just after it. `CodeRun` says that the steps form a run of the Code Model: each
-event can take the chain from its state before to its state after, and each step starts where the
-one before it ended. -/
-
-/-- One event of a code run: `EventStep d before event after` holds when `event` can take the
-    chain from state `before` to state `after`, as the Code Model's `Run` requires. -/
-def EventStep (d : CodeModel.Deployment) (before : CodeModel.State) :
-    CodeModel.Event → CodeModel.State → Prop
-    -- A call to the Privacy Cash program (`Run.program`): holds when `step` would accept it in
-    -- `before` with result `after` and logged events `emitted`, and when the rent is positive.
-  | .program txEnv ix emitted, after =>
-      CodeModel.step d before txEnv ix = .ok (after, emitted) ∧ txEnv.RentPositive
-    -- Anything outside of the program that happens (`Run.env`): holds when `EnvStep`
-    -- allows `after` to follow `before`.
-  | .env, after => CodeModel.EnvStep d.programId before after
+just before and just after it. That the steps form a run of the Code Model is `CodeRun`
+(`ConnectionVocabulary.lean`). -/
 
 /-- One step of a code run: `event` took the chain from state `before` to state `after`. -/
 structure RunStep where
@@ -321,225 +337,162 @@ structure RunStep where
   /-- The chain state just after the event. -/
   after : CodeModel.State
 
-/-- `eventsOf steps`: lists the events of the steps `steps`, in order. -/
-def eventsOf (steps : List RunStep) : List CodeModel.Event :=
-  steps.map RunStep.event
+/-- `step.isInitialize`: the step's event is an `initialize` instruction. -/
+def RunStep.isInitialize (step : RunStep) : Bool :=
+  match step.event with
+  | .program _ (.initialize _) _ => true
+  | _ => false
 
-/-- `CodeRun d s₀ steps sₙ`: the steps `steps` form a code run from `s₀` to `sₙ`: the Code
-    Model's `Run` over their events, with the chain states before and after each event recorded.
+/-- `step.isTransact`: the step's event is a `transact` instruction. -/
+def RunStep.isTransact (step : RunStep) : Bool :=
+  match step.event with
+  | .program _ (.transact ..) _ => true
+  | _ => false
 
-    The two constructors give the cases in which this holds:
-    - `nil`: the empty list is a code run from any state to itself;
-    - `cons`: `⟨s₀, event, s₁⟩ :: steps` is a code run from `s₀` to `sₙ` if `event` can take
-      the chain from `s₀` to `s₁` (`EventStep`) and `steps` is a code run from `s₁` to `sₙ`.
+/-- `stepsBetweenTransacts steps`: splits `steps` at its `transact` instructions: lists the steps
+    before the first `transact` instruction, those between each two, and those after the last.
+    Entry `j` holds the steps right before `transact` instruction `j` (and the last entry those
+    after the last one); the `transact` steps themselves are in none. -/
+def stepsBetweenTransacts : List RunStep → List (List RunStep)
+  | [] => [[]]
+  | step :: rest =>
+    if step.isTransact then [] :: stepsBetweenTransacts rest
+    else match stepsBetweenTransacts rest with
+      | first :: others => (step :: first) :: others
+      | [] => [[step]]
 
-    `codeRun_iff_run` proves that `CodeRun` and `Run` have the same code runs. -/
-inductive CodeRun (d : CodeModel.Deployment) :
-    CodeModel.State → List RunStep → CodeModel.State → Prop where
-  | nil (s₀ : CodeModel.State) : CodeRun d s₀ [] s₀
-  | cons {s₀ s₁ sₙ : CodeModel.State} {event : CodeModel.Event} {steps : List RunStep} :
-      -- `s₁` is the state recorded after the first step; the code run over `steps` starts there.
-      EventStep d s₀ event s₁ →
-      CodeRun d s₁ steps sₙ →
-        CodeRun d s₀ (⟨s₀, event, s₁⟩ :: steps) sₙ
+/-! ## A code run, mapped into the spec
 
-/-- `stepTxs txEnv ix` (Code Model → spec): lists the spec transactions of instruction `ix`: for
-    a `transact` instruction, its spec transaction (`toInputs`); for any other instruction none,
-    since the spec treats them as changes between spec transactions. -/
-def stepTxs (txEnv : CodeModel.TxEnv) : CodeModel.Instruction → List Spec.TxInputs
-  | .transact a proof ext fee out1 out2 =>
-    [toInputs ⟨txEnv.toTxContext, a, ⟨proof, ext, fee, out1, out2⟩⟩]
-  | _ => []
+A code run maps to a spec run (`toSpecRunData`): `initialize` to its start parameters
+(`toInitParamsData`), the `transact` instructions to its spec transactions (`toTxInputs`), and the
+admin instructions to its admin changes (`adminChanges`). Every world of the spec run is
+`toWorld` of a chain state of the code run. The start world is the chain state right after `initialize`, with the three
+accounts `initialize` creates at their rent, as the spec's `initWorld` has it. -/
 
-/-- `runTxs events` (Code Model → spec): collects the spec transactions of the program
-    instructions in `events`, in order (`stepTxs`); outside actions contribute none. -/
-def runTxs : List CodeModel.Event → List Spec.TxInputs
-  | [] => []
-  | .program txEnv ix _ :: es => stepTxs txEnv ix ++ runTxs es
-  | .env :: es => runTxs es
+/-- `InitParamsData`: the data of the spec's start parameters (`Spec.InitParams`), without the
+    spec's rules for them and without the balances, which the spec run's world 0 holds. -/
+structure InitParamsData where
+  deployment : DeploymentData
+  cfg : Spec.config
+  initializer : Spec.Pubkey
+  signers : List Spec.Pubkey
 
-/-- `TransactIn events txEnv proof`: the code run `events` accepted a `transact` instruction with
-    proof `proof`, in the Solana transaction's environment `txEnv`. -/
-def TransactIn (events : List CodeModel.Event) (txEnv : CodeModel.TxEnv)
-    (proof : CodeModel.Proof) : Prop :=
-  ∃ a ext fee out1 out2 em,
-    CodeModel.Event.program txEnv (.transact a proof ext fee out1 out2) em ∈ events
+/-- `toInitParamsData d rent txEnv a after` (Code Model → spec): maps an `initialize`
+    instruction (accounts `a`, in the Solana transaction's environment `txEnv`), with `after` the
+    chain state right after it, to the spec's start parameters:
+    - the deployment data is the deployment's (`toDeploymentData`);
+    - the config is the one in the config account right after `initialize` (`toWorld after`):
+      `initialize` writes the config.
+    - the initializer is the authority `initialize` named, and the signers are those of its
+      Solana transaction.
+    The balances are not part of it: the spec run's world 0 (`startWorldOf`) holds them. -/
+def toInitParamsData (d : CodeModel.Deployment) (rent : Nat → U64) (txEnv : CodeModel.TxEnv)
+    (a : CodeModel.InitializeAccounts) (after : CodeModel.State) : InitParamsData where
+  deployment := toDeploymentData d rent
+  cfg := (toWorld d rent after).state.config
+  initializer := toPubkey a.authority
+  signers := txEnv.signers.map toPubkey
 
-/-- `proofsIn events`: the proofs of the `transact` instructions the code run `events` accepted. -/
-def proofsIn (events : List CodeModel.Event) : Set CodeModel.Proof :=
-  {proof | ∃ txEnv, TransactIn events txEnv proof}
-
-/-- `step.IsInitialize txEnv a`: the step's event is the program instruction `initialize` with
-    accounts `a`, run in the Solana transaction's environment `txEnv`. -/
-def RunStep.IsInitialize (step : RunStep) (txEnv : CodeModel.TxEnv)
-    (a : CodeModel.InitializeAccounts) : Prop :=
-  ∃ emitted, step.event = .program txEnv (.initialize a) emitted
-
-/-- `toAdminChange d before txEnv ix` (Code Model → spec): from the admin instruction `ix`,
-    creates a spec admin change; `none` for other instructions. A fee setting
-    `update_global_config` omits keeps its value in the chain state `before` the instruction. -/
-def toAdminChange (d : CodeModel.Deployment) (before : CodeModel.State) (txEnv : CodeModel.TxEnv) :
-    CodeModel.Instruction → Option Spec.AdminChange
-  | .updateDepositLimit _ newLimit =>
-    some ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩
-  | .updateGlobalConfig _ dep wd margin =>
-    let c := before.configAccount d.configAddress
-    some ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
-      (wd.getD c.withdrawal_fee_rate).val (margin.getD c.fee_error_margin).val⟩
-  | _ => none
-
-/-- `adminChanges d steps` (Code Model → spec): collects the spec admin changes
-    (`toAdminChange`) of the admin instructions among `steps`, in order, each read on the chain
-    state just before it. -/
-def adminChanges (d : CodeModel.Deployment) (steps : List RunStep) : List Spec.AdminChange :=
-  steps.flatMap fun step =>
+/-- `toTxInputs steps` (Code Model → spec): maps the `transact` instructions among `steps` to
+    spec transactions (`toInputs`), in order. Every other kind of step returns none -/
+def toTxInputs (steps : List RunStep) : List Spec.TxInputs :=
+  steps.filterMap fun step =>
     match step.event with
-    | .program txEnv ix _ => (toAdminChange d step.before txEnv ix).toList
-    | .env => []
-
-/-- `Initialized d s`: `initialize` has run: the program holds its tree, pool and config at
-    their canonical addresses. -/
-def Initialized (d : CodeModel.Deployment) (s : CodeModel.State) : Prop :=
-  (∃ t, CodeModel.HoldsTree d.programId s d.treeAddress t) ∧
-    (∃ p, CodeModel.HoldsTreeToken d.programId s d.poolAddress p) ∧
-    (∃ c, CodeModel.HoldsGlobalConfig d.programId s d.configAddress c)
-
-/-- `NoProgramAccounts d s`: at no address does the program hold a tree, pool, config or
-    nullifier account in `s`. -/
-def NoProgramAccounts (d : CodeModel.Deployment) (s : CodeModel.State) : Prop :=
-  (∀ k t, ¬ CodeModel.HoldsTree d.programId s k t) ∧
-    (∀ k p, ¬ CodeModel.HoldsTreeToken d.programId s k p) ∧
-    (∀ k c, ¬ CodeModel.HoldsGlobalConfig d.programId s k c) ∧
-    ∀ k, ¬ d.IsNullifierAccount s k
-
-/-! ## Code runs as spec runs -/
-
-/-- `RunOfDeployment d rent params`: the spec run's start parameters `params` use this
-    deployment's addresses, its rents (`rent` at each account's size) and its admin key. The
-    rest (config, balances, initializer, signers) is free. -/
-structure RunOfDeployment (d : CodeModel.Deployment) (rent : Nat → U64)
-    (params : Spec.InitParams) : Prop where
-  /-- The pool account is the deployment's. -/
-  pool : params.pool = toPubkey d.poolAddress
-  /-- The nullifier accounts are at the program's derived addresses, as `toWorld` reads them
-      (the same in every chain state `s`). -/
-  nullifierAddr : ∀ s, params.nullifierAddr = (toWorld d rent s).state.nullifierAddr
-  /-- The tree's account is the deployment's. -/
-  treeAccount : params.treeAccount = toPubkey d.treeAddress
-  /-- The config's account is the deployment's. -/
-  configAccount : params.configAccount = toPubkey d.configAddress
-  /-- The pool's rent is Solana's for its size. -/
-  rentExemptMin : params.rentExemptMin = (rent CodeModel.treeTokenAccountSpace).val
-  /-- A nullifier account's rent is Solana's for its size. -/
-  nullifierRent : params.nullifierRent = (rent CodeModel.nullifierAccountSpace).val
-  /-- The tree account's rent is Solana's for its size. -/
-  treeRent : params.treeRent = (rent CodeModel.treeAccountSpace).val
-  /-- The config account's rent is Solana's for its size. -/
-  configRent : params.configRent = (rent CodeModel.globalConfigSpace).val
-  /-- The admin key is the deployment's (`ADMIN_PUBKEY`). -/
-  admin : params.admin = d.adminPubkey.map toPubkey
-
-/-- `StartsFromInit params txEnv a w`: the spec run's start parameters `params` are what
-    `initialize` (accounts `a`, Solana transaction's environment `txEnv`) set up, with `w` the spec
-    world right after it. -/
-structure StartsFromInit (params : Spec.InitParams) (txEnv : CodeModel.TxEnv)
-    (a : CodeModel.InitializeAccounts) (w : Spec.World) : Prop where
-  /-- The initializer is the authority `initialize` named. -/
-  initializer : params.initializer = toPubkey a.authority
-  /-- The signers are those of `initialize`'s Solana transaction. -/
-  signers : params.signers = txEnv.signers.map toPubkey
-  /-- The config is the one `initialize` wrote. -/
-  config : params.cfg = w.state.config
-  /-- Every account starts with its balance right after `initialize`, except the three it
-      creates, whose balances (their rents) `initWorld` sets itself. -/
-  balances : ∀ x ∉ ({params.pool, params.treeAccount, params.configAccount} : Set Spec.Pubkey),
-    params.balances x = w.balances x
-
-/-- `TxRecord`: what the spec sees of one spec transaction: its inputs, the pool's balance just
-    before it, the spec state and the pool's balance right after it, and all admin changes before
-    it. Other balances are not recorded: the spec's `transact` sets them, and the next change
-    between spec transactions starts from the chain's. -/
-structure TxRecord where
-  /-- The spec transaction. -/
-  inputs : Spec.TxInputs
-  /-- The pool's balance just before the spec transaction. -/
-  poolBefore : ℕ
-  /-- The spec state just after the spec transaction. -/
-  stateAfter : Spec.State
-  /-- The pool's balance just after the spec transaction. -/
-  poolAfter : ℕ
-  /-- All admin changes before the spec transaction, in order. -/
-  adminChangesBefore : List Spec.AdminChange
-
-/-- `codeRunTxRecords d rent steps` (Code Model → spec): collects the record of each accepted
-    `transact` instruction of the code run `steps`, in order. For the `transact` instruction of step `i`: its spec
-    transaction (`toInputs`), the pool's balance in the state before it, the spec state and pool
-    balance in the state after it, and the admin changes of the `i` steps before it
-    (`adminChanges`). -/
-def codeRunTxRecords (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep) :
-    List TxRecord :=
-  steps.zipIdx.flatMap fun (step, i) =>
-    match step.event with
+    -- `transact`: its spec transaction.
     | .program txEnv (.transact a proof ext fee out1 out2) _ =>
-      [{ inputs := toInputs ⟨txEnv.toTxContext, a, ⟨proof, ext, fee, out1, out2⟩⟩
-         poolBefore := step.before.lamports d.poolAddress
-         stateAfter := (toWorld d rent step.after).state
-         poolAfter := step.after.lamports d.poolAddress
-         adminChangesBefore := adminChanges d (steps.take i) }]
-    | _ => []
+      some (toInputs ⟨txEnv.toTxContext, a, ⟨proof, ext, fee, out1, out2⟩⟩)
+    -- other
+    | _ => none
 
-section
-variable [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
-  [Module Spec.F Spec.G1]
-  [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment]
+/-- `adminChanges d steps` (Code Model → spec): maps the admin instructions among `steps` to
+    spec admin changes, in order. Every other kind of step returns none -/
+def adminChanges (d : CodeModel.Deployment) (steps : List RunStep) : List Spec.AdminChange :=
+  steps.filterMap fun step =>
+    match step.event with
+    -- `update_deposit_limit`: an admin change that sets the deposit limit.
+    | .program txEnv (.updateDepositLimit _ newLimit) _ =>
+        some ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩
+    -- `update_global_config`: an admin change that sets the fee settings; a setting it omits
+    -- keeps its value in the chain state before it.
+    | .program txEnv (.updateGlobalConfig _ dep wd margin) _ =>
+      let c := step.before.configAccount d.configAddress
+      some ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
+        (wd.getD c.withdrawal_fee_rate).val (margin.getD c.fee_error_margin).val⟩
+    -- other
+    | _ => none
 
-/-- `runTxRecords r pool`: collects the record of each spec transaction of the spec run `r`, in
-    order. For spec transaction `j`: the spec transaction, the balance of `pool` after the change
-    between spec transactions before it, the state and pool balance of world `j+1`, and the admin
-    changes up to it. -/
-def runTxRecords {w₀ : Spec.World} (r : Spec.Run w₀) (pool : Spec.Pubkey) :
-    List TxRecord :=
-  r.txs.mapIdx fun j tx =>
-    { inputs := tx
-      poolBefore := (r.updatedValues j).balances pool
-      stateAfter := (r.ws (j+1)).state
-      poolAfter := (r.ws (j+1)).poolBalance
-      adminChangesBefore := r.adminChangesUpTo (j+1) }
+/-- `adminChangesBefore d steps j` (Code Model → spec): lists the admin changes between
+    `transact` instruction `j - 1` and `j` (or after the last one). -/
+def adminChangesBefore (d : CodeModel.Deployment) (steps : List RunStep) (j : ℕ) :
+    List Spec.AdminChange :=
+  adminChanges d ((stepsBetweenTransacts steps)[j]?.getD [])
 
-/-- `IsRunOf d rent steps sₙ params r`: the spec run `r` from `initWorld params` describes the
-    code run `steps` ending in `sₙ`: same deployment, same start, same spec transactions, same
-    end. -/
-structure IsRunOf (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep)
-    (sₙ : CodeModel.State) (params : Spec.InitParams)
-    (r : Spec.Run (Spec.initWorld params)) : Prop where
-  /-- The deployment: `params` names this deployment's addresses, rents and admin key. -/
-  deployment : RunOfDeployment d rent params
-  /-- The start: `r` starts from what the code run's `initialize` (`initStep`) set up, and no
-      other step of the code run is an `initialize`. The spec has one start (`initWorld`) and no
-      way to initialize again. -/
-  start : ∃ earlier initStep later txEnv a, steps = earlier ++ initStep :: later ∧
-    initStep.IsInitialize txEnv a ∧ StartsFromInit params txEnv a (toWorld d rent initStep.after) ∧
-    ∀ step ∈ earlier ++ later, ∀ txEnv' a', ¬ step.IsInitialize txEnv' a'
-  /-- The spec transactions: one by one, `r`'s spec transactions are those of the code run's
-      accepted `transact` instructions, with the chain's pool balance before, spec state and pool
-      balance after, and admin changes
-      before. So `r.donated` is what the pool received from outside. -/
-  transactions :
-    runTxRecords r (toPubkey d.poolAddress) = codeRunTxRecords d rent steps
-  /-- The end: `sₙ` is `r`'s final world after an allowed change, which records the admin
-      instructions since the last spec transaction. -/
-  final : ∃ b : Spec.UpdatedValuesBetweenTransacts, b.Allowed r.final ∧
-    r.adminChangesUpTo r.txs.length ++ b.adminChanges = adminChanges d steps ∧
-    toWorld d rent sₙ = r.final.withUpdatedValues b
+/-- `startWorldOf d rent after` (Code Model → spec): the spec run's start world, from the chain
+    state `after` right after `initialize`: `toWorld after`, with the tree's, the config's and the
+    pool's accounts at their rent, in the order of the spec's `initWorld`. SOL sent to these
+    addresses before `initialize` is above their rent; the spec counts it as a change before the
+    first spec transaction. -/
+def startWorldOf (d : CodeModel.Deployment) (rent : Nat → U64) (after : CodeModel.State) :
+    Spec.World :=
+  let dep := toDeploymentData d rent
+  let w := toWorld d rent after
+  let atRent := Function.update (Function.update (Function.update w.balances
+    dep.treeAccount dep.treeRent) dep.configAccount dep.configRent) dep.pool dep.rentExemptMin
+  { w with balances := atRent }
 
-/-- `IsSpecRun d rent steps sₙ`: some spec run describes the code run `steps` ending in `sₙ`
-    (`IsRunOf`). -/
-def IsSpecRun (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep)
-    (sₙ : CodeModel.State) : Prop :=
-  ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-    IsRunOf d rent steps sₙ params r
 
-end
+/-- `worldAfterTransacts d rent w₀ steps j` (Code Model → spec): the spec run's world `j`, after
+    `j` `transact` instructions. World 0 is the start world `w₀`; world `j + 1` is `toWorld` of
+    the chain state right after the code run's `j`-th `transact` instruction. -/
+def worldAfterTransacts (d : CodeModel.Deployment) (rent : Nat → U64) (w₀ : Spec.World)
+    (steps : List RunStep) : ℕ → Spec.World
+  | 0 => w₀
+  | j + 1 =>
+    match (steps.filter RunStep.isTransact)[j]? with
+    | some step => toWorld d rent step.after
+    | none => w₀
+
+/-- `worldBeforeTransact d rent steps sₙ j` (Code Model → spec): the world right before the code
+    run's `j`-th `transact` instruction: `toWorld` of the chain state just before it, or of the
+    last chain state `sₙ` when `j` is past the last `transact` instruction. -/
+def worldBeforeTransact (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep)
+    (sₙ : CodeModel.State) (j : ℕ) : Spec.World :=
+  match (steps.filter RunStep.isTransact)[j]? with
+  | some step => toWorld d rent step.before
+  | none => toWorld d rent sₙ
+
+/-- `SpecRunData`: the data of a spec run (`Spec.Run`), without the spec's rules for it: its
+    start parameters, its spec transactions, its worlds, and its changes between spec
+    transactions. -/
+structure SpecRunData where
+  params : InitParamsData
+  txs : List Spec.TxInputs
+  ws : ℕ → Spec.World
+  updatedValues : ℕ → Spec.UpdatedValuesBetweenTransacts
+
+/-- `toSpecRunData d rent steps sₙ` (Code Model → spec): maps the code run `steps`, ending in
+    `sₙ`, to the data of a spec run. If the code run does not have exactly one `initialize`
+    instruction, it returns `none`.
+
+    From the code run's steps, it keeps the spec transactions (`toTxInputs`) and the admin
+    changes (`adminChanges`): all the spec knows of them. The other steps (outside actions)
+    are not dropped unchecked: the spec run's worlds are the chain states of the code run, and
+    `ChainChangesAllowed` (`ConnectionVocabulary.lean`) compares the chain states between
+    spec transactions with them, so nothing the spec does not allow can happen there. -/
+def toSpecRunData (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep)
+    (sₙ : CodeModel.State) : Option SpecRunData :=
+  match steps.filter RunStep.isInitialize with
+  -- Exactly one `initialize` instruction: the spec run starts right after it.
+  | [⟨_, .program txEnv (.initialize a) _, after⟩] =>
+    some { params := toInitParamsData d rent txEnv a after
+          -- filter out the `transaction` steps and map them to the Spec equivalent
+           txs := toTxInputs steps
+           ws := worldAfterTransacts d rent (startWorldOf d rent after) steps
+           updatedValues := fun j =>
+             let w := worldBeforeTransact d rent steps sₙ j
+             ⟨w.balances, w.state.config, adminChangesBefore d steps j⟩ }
+  -- No or several `initialize` instructions: not a valid spec run.
+  | _ => none
 
 /-! ## The verifier: the spec instantiated by the syscalls and the program's key
 
@@ -551,9 +504,9 @@ variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
   [CommGroup GT] {s : CodeModel.AltBn128}
 open PrivacyCash.Proofs.Groth16 (ic)
 
-/-- `syscallGroups C` (Code Model → spec): instantiates the spec's groups with the syscalls' `G1`, `G2`, `GT`,
-    decoding a G1 point from 64 bytes with `C.decodeG1` and a G2 point from 128 bytes with
-    `C.decodeG2`; bytes of another length decode to no point. -/
+/-- `syscallGroups C` (Code Model → spec): instantiates the spec's groups with the syscalls'
+    `G1`, `G2`, `GT`, decoding a G1 point from 64 bytes with `C.decodeG1` and a G2 point from
+    128 bytes with `C.decodeG2`; bytes of another length decode to no point. -/
 @[reducible] def syscallGroups (C : CodeModel.AltBn128Contracts s G1 G2 GT) : Spec.Groups :=
   ⟨G1, G2, GT, fun bs => (toArray 64#usize bs).bind C.decodeG1,
     fun bs => (toArray 128#usize bs).bind C.decodeG2⟩
@@ -576,8 +529,8 @@ open PrivacyCash.Proofs.Groth16 (ic)
     γ := (C.decodeG2 vk.vk_gamme_g2).getD default, δ := (C.decodeG2 vk.vk_delta_g2).getD default,
     IC := fun i => ic C vk i.val }
 
-/-- `programDeployment C` (Code Model → spec): instantiates the spec's deployment with the program's key
-    (`programKey C`) and its SOL mint address `SOL_ADDRESS`. -/
+/-- `programDeployment C` (Code Model → spec): instantiates the spec's deployment with the
+    program's key (`programKey C`) and its SOL mint address `SOL_ADDRESS`. -/
 @[reducible] def programDeployment (C : CodeModel.AltBn128Contracts s G1 G2 GT) :
     @Spec.Deployment (syscallGroups C) :=
   @Spec.Deployment.mk (syscallGroups C) (programKey C) (toPubkey CodeModel.SOL_ADDRESS)
@@ -591,15 +544,6 @@ macro "withSyscallSpec " C:term:max " in " t:term : term =>
     letI : Spec.Deployment := programDeployment $C
     $t)
 
-/-- `SpecAllows C rent s tx`: every precondition of the spec's `transact` holds for `tx`'s
-    inputs (`toInputs tx`) in the world `toWorld d rent s`, with the spec instantiated by the
-    syscalls and the program's key. -/
-def SpecAllows {d : CodeModel.Deployment}
-    (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) [Spec.PoseidonHashes] [Spec.Sha] (rent : Nat → U64) (s : CodeModel.State)
-    (tx : TransactTx) : Prop :=
-  withSyscallSpec C in
-  Spec.transactPreconditions (toInputs tx) (toWorld d rent s)
-
 /-- `SpecRun C params`: the type of spec runs from `initWorld params`, with the spec
     instantiated by the syscalls and the program's key. -/
 abbrev SpecRun (C : CodeModel.AltBn128Contracts s G1 G2 GT) [Spec.PoseidonHashes] [Spec.Sha]
@@ -607,11 +551,12 @@ abbrev SpecRun (C : CodeModel.AltBn128Contracts s G1 G2 GT) [Spec.PoseidonHashes
   withSyscallSpec C in
   Spec.Run (Spec.initWorld params)
 
-/-- `r.txs`: the spec transactions of the spec run `r`, in order. -/
+/-- `specRun.txs`: the spec transactions of `specRun`, in order. -/
 abbrev SpecRun.txs {C : CodeModel.AltBn128Contracts s G1 G2 GT}
-    [Spec.PoseidonHashes] [Spec.Sha] {params : Spec.InitParams} (r : SpecRun C params) : List Spec.TxInputs :=
+    [Spec.PoseidonHashes] [Spec.Sha] {params : Spec.InitParams} (specRun : SpecRun C params) :
+    List Spec.TxInputs :=
   withSyscallSpec C in
-  Spec.Run.txs r
+  Spec.Run.txs specRun
 
 end
 

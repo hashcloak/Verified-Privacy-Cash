@@ -1,4 +1,4 @@
-import Connection.Mapping
+import Connection.ConnectionVocabulary
 open Aeneas Aeneas.Std Result
 
 /-! # Breaks: address collisions

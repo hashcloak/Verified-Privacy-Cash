@@ -1,4 +1,4 @@
-import Connection.Proofs.Run
+import Connection.Proofs.RunMapsToSpec
 import Connection.Proofs.StepComplete
 import Connection.Proofs.RunComplete
 open Aeneas Aeneas.Std Result
@@ -6,7 +6,8 @@ open Aeneas Aeneas.Std Result
 /-! # Connection theorems
 
 REVIEW SURFACE, with `Connection/Mapping.lean` (how code values and code runs map to the
-spec), `Connection/Hypotheses.lean` (the hypotheses) and `Connection/Findings.lean` (the
+spec), `Connection/ConnectionVocabulary.lean` (code runs, and the conclusions the theorems claim),
+`Connection/Hypotheses.lean` (the hypotheses) and `Connection/Findings.lean` (the
 differences found). Every proof here is one line pointing into `Connection/Proofs/`, which is
 not for review.
 
@@ -35,10 +36,11 @@ fails if the code rejects what the spec allows (an extra check: stuck funds, blo
 Where the code and the spec differ, the theorem that should hold fails, and `Findings.lean`
 proves so with a counterexample.
 
-**Why two sets of theorems.** The directions need different hypotheses: completeness needs more (e.g. the
-right accounts listed, the crypto returning values) and excludes findings L1 and A0. One theorem
-would carry both sets, and soundness would then hold only under completeness's hypotheses and
-exclusions. Kept apart, soundness holds for every `transact` instruction the code accepts.
+**Why two sets of theorems.** The directions need different hypotheses: completeness needs more
+(e.g. the right accounts listed, the crypto returning values) and excludes findings L1 and A0.
+One theorem would carry both sets, and soundness would then hold only under completeness's
+hypotheses and exclusions. Kept apart, soundness holds for every `transact` instruction the code
+accepts.
 
 ### Reading the theorems
 
@@ -101,21 +103,22 @@ include notSystem laws hashes
 
 /-! ### 1a. Soundness of the `transact` instruction: what the code accepts, the spec allows -/
 
-/-- **Every `transact` instruction the code accepts satisfies the spec's `transact`.** If a code run
-    from genesis reaches `oldState` and `step` then accepts a `transact` instruction, with new chain
-    state `newState`, the spec's `transact` holds for the mapped spec transaction (`toInputs`)
-    between `toWorld oldState` and `toWorld newState`: every precondition, the proof check included,
-    and exactly the spec's effects. Or an address collision occurs (`AddressCollision`). -/
+/-- **Every `transact` instruction the code accepts satisfies the spec's `transact`.** If a code
+    run from genesis reaches `oldState` and `step` then accepts a `transact` instruction, with new
+    chain state `newState`, the spec's `transact` holds for the mapped spec transaction
+    (`toInputs`) between `toWorld oldState` and `toWorld newState`: every precondition, the proof
+    check included, and exactly the spec's effects. Or an address collision occurs
+    (`AddressCollision`). -/
 theorem transact_connection
     {tx : TransactTx}                                      -- [input] the `transact` instruction as sent: signers, accounts, data
     {sysvarRent : Option (Nat → U64)}                      -- [input] the `Rent` sysvar the runtime gives it
                                                            --   (core-model's `TxEnv.minimumBalance`: an `Option`
                                                            --   because `Rent::get()` can fail)
     {oldState : CodeModel.State}                           -- [input] the chain state before the instruction
-    (runtime : RuntimeFacts rent)                          -- [assumption] 64-bit `usize`, positive rent
+    (rentPositive : RentIsPositive rent)                   -- [assumption] positive rent
     (txAssumptions : TransactAssumptions d tx.ctx tx.args.proof)
                                                            -- [assumption] no PDA signs; the circuit keeps
-                                                           --   the nullifiers distinct (I1)
+                                                           --   the nullifiers distinct
     (sameRent : SameRent rent sysvarRent)                  -- [assumption] same rent as the spec
     (reachable : CodeModel.Reachable d oldState) :         -- [premise] a code run reached `oldState`, starting
                                                            --   where the program owns no account
@@ -131,16 +134,17 @@ theorem transact_connection
                                                           --   what is accepted. Rejecting what the spec allows
                                                           --   is ruled out by completeness (§2a)
       ∨ AddressCollision d {tx.args.proof} :=              -- or a break: an address collision
-  transact_connection_of notSystem C laws hashes runtime txAssumptions sameRent reachable
+  transact_connection_of notSystem C laws hashes rentPositive txAssumptions sameRent reachable
 
 /-! ### 1b. Soundness over runs: every code run is a spec run
 
-To relate a code run to a spec run (`IsSpecRun`), we need the chain states around each event of
-the code run: the two runs are compared state by state. The Code Model's `Run` does not record
-these states: it is a `Prop`, so it cannot hand them back. This is why we use `CodeRun`
-(`Mapping.lean`), which is `Run` with each event recorded as a step together with the chain states
-just before and just after it. `codeRun_iff_run` shows that `CodeRun` and `Run` have the same code
-runs, so a theorem over `CodeRun`, such as `run_connection` below, still covers every code run. -/
+To map a code run into the spec (`toSpecRunData`), we need the chain states around each event of
+the code run: each is mapped by `toWorld` and compared with the spec. The Code Model's `Run` does
+not record these states: it is a `Prop`, so it cannot hand them back. This is why we use
+`CodeRun` (`ConnectionVocabulary.lean`), which is `Run` with each event recorded as a step
+together with the chain states just before and just after it. `codeRun_iff_run` shows that
+`CodeRun` and `Run` have the same code runs, so a theorem over `CodeRun`, such as
+`run_connection` below, still covers every code run. -/
 
 omit notSystem laws hashes [Spec.PoseidonHashes] [Spec.Sha] in
 /-- **`CodeRun` is the Code Model's `Run`, with its states.** The events of every `CodeRun` form a
@@ -154,37 +158,46 @@ omit notSystem laws hashes [Spec.PoseidonHashes] [Spec.Sha] in
 theorem codeRun_iff_run
     {s₀ sₙ : CodeModel.State}                              -- [input] the first and last chain state
     {events : List CodeModel.Event} :                      -- [input] the events in between
-    (∃ steps, CodeRun d s₀ steps sₙ ∧ eventsOf steps = events) ↔
+    (∃ steps, CodeRun d s₀ steps sₙ ∧ steps.map RunStep.event = events) ↔
       CodeModel.Run d s₀ events sₙ :=
   ⟨fun ⟨_, h, he⟩ => he ▸ h.toRun, Run.toCodeRun⟩
 
-/-- **Every code run is a spec run.** For a code run from genesis, either the program is not
-    initialized (it holds no accounts) and no `transact` instruction was accepted, or a spec run
-    describes the code run, so the code did only what the spec allows:
-    - it starts from the world that the code run's only `initialize` instruction set up;
-    - its spec transactions are the code run's accepted `transact` instructions, in order, and
-      after each one the spec's world equals the chain's;
-    - everything else the code run does (outside actions, and admin instructions with their
-      signers) is a change the spec allows between spec transactions, up to the last chain state.
-    Or an address collision occurs among the addresses derived for the code run's proofs. -/
+/-- **Every code run is a spec run.** For a code run from genesis, map it into the spec
+    (`toSpecRunData`). Then one of three cases holds:
+    - **Not initialized:** the map gives nothing, because the code run has no `initialize`
+      instruction. Then the program holds no accounts, and no `transact` instruction was accepted.
+      This also shows the code accepts at most one `initialize`: with two, the map gives nothing
+      while the program holds accounts.
+    - **A spec run:** the map gives the data of a spec run `specRun` (`specRun.data`): its start
+      parameters, spec transactions, worlds and changes between spec transactions are the code
+      run's, mapped. Between `transact` instructions, and after the last one, the chain changed
+      only as the spec allows (`ChainChangesAllowed`). The start parameters `params` are a
+      `Spec.InitParams`, which carries the spec's rules for the start as fields, so the code's
+      `initialize` satisfies all of them: its authority signed it, both authorities are that
+      authority, the config holds the defaults, and the authority is the admin if there is one.
+      As `specRun` obeys the spec's rules (`Spec.Run`), the spec's `transact` holds between the
+      worlds right before and right after every `transact` instruction.
+    - **A break:** an address collision occurs among the addresses derived for the code run's
+      proofs. -/
 theorem run_connection
     {s₀ sₙ : CodeModel.State}                              -- [input] genesis and the chain state reached
     {steps : List RunStep}                                 -- [input] the steps to `sₙ`
-    (everyTxAssumptions : TransactAssumptionsInRun d (eventsOf steps))
-                                                           -- [assumption] as in `transact_connection`,
+    (everyTxAssumptions : TransactAssumptionsInRun d steps) -- [assumption] as in `transact_connection`,
                                                            --   for every `transact` instruction of the code run
-    (sameRent : ∀ txEnv ix em, .program txEnv ix em ∈ (eventsOf steps) →
-      SameRent rent txEnv.minimumBalance)                  -- [assumption] for all instructions, we assume
-                                                           --   same rent as the spec
-    (hgen : CodeModel.Genesis d.programId s₀)              -- [premise] a code run from genesis
-    (hrun : CodeRun d s₀ steps sₙ) :                       --   ...through `steps` to `sₙ`
-    ((NoProgramAccounts d sₙ ∧ runTxs (eventsOf steps) = []) ∨
-                                                           -- the program was never initialized: it holds no
-                                                           --   accounts and accepted no `transact` instruction,
-      (withSyscallSpec C in
-       IsSpecRun d rent steps sₙ))                         -- or a spec run describes the code run,
-      ∨ AddressCollision d (proofsIn (eventsOf steps)) :=  -- or a break: an address collision
-  run_connection_of notSystem C laws hashes everyTxAssumptions sameRent hgen hrun
+    (sameRent : SameRentInRun rent steps)                  -- [assumption] every instruction sees the
+                                                           --   spec's rent
+    (genesis : CodeModel.Genesis d.programId s₀)           -- [premise] a code run from genesis
+    (codeRun : CodeRun d s₀ steps sₙ) :                    --   ...through `steps` to `sₙ`
+    withSyscallSpec C in
+    (match toSpecRunData d rent steps sₙ with             -- map the code run into the spec:
+      | none =>                                           -- no `initialize` instruction:
+          NoProgramAccounts d sₙ ∧ toTxInputs steps = [] --   no accounts, no `transact` accepted
+      | some specRunData =>                                      -- otherwise, the mapped code run
+          ∃ (params : Spec.InitParams) (specRun : SpecRun C params),
+            specRun.data = specRunData                           --   is a spec run,
+            ∧ ChainChangesAllowed d rent steps sₙ specRunData)   --   and the chain changed only as allowed
+      ∨ AddressCollision d (proofsIn steps) :=            -- or a break: an address collision
+  run_connection_of notSystem C laws hashes everyTxAssumptions sameRent genesis codeRun
 
 /-! ## The completeness theorems -/
 
@@ -192,16 +205,15 @@ theorem run_connection
 
 If the spec allows a spec transaction in the current spec world, `step` accepts its `transact`
 instruction and ends in the spec's world: run `step`, map its new chain state into the spec
-(`toWorld`), and the result is the spec's `transactEffects`. This is completeness: the code blocks
-no spec transaction the spec allows, so users' funds cannot get stuck because of the code. Accepting
-means the whole on-chain `step` succeeds, not only the handler: Anchor's account checks and `init`s,
-the handler, and the runtime's lamport check.
+(`toWorld`), and the result is the spec's `transactEffects`. This is completeness: the code
+blocks no spec transaction the spec allows, so users' funds cannot get stuck because of the code.
+Accepting means the whole on-chain `step` succeeds, not only the handler: Anchor's account checks
+and `init`s, the handler, and the runtime's lamport check.
 
 It fails in exactly the cases of findings L1 and A0 (`Findings.lean`). -/
 
-
-/-- **Every spec transaction the spec allows, the code accepts as a `transact` instruction, with the
-    spec's result, except in the cases of findings L1 and A0.** If a code run from genesis has
+/-- **Every spec transaction the spec allows, the code accepts as a `transact` instruction, with
+    the spec's result, except in the cases of findings L1 and A0.** If a code run from genesis has
     initialized the program and reached `oldState`, and the spec allows the spec transaction in
     `toWorld oldState` (`SpecAllows`), then `step` accepts the `transact` instruction, and its new
     chain state `newState` maps to the spec's world after the spec transaction
@@ -244,20 +256,23 @@ theorem transact_complete_except_L1_A0
 
 A spec run is rebuilt one spec transaction at a time as a code run: `initialize` sets up the
 start world, each change between spec transactions is an outside action or an admin
-instruction, and `step` accepts each spec transaction's `transact` instruction (2a). The code run is
-built so that every signer is plain and only the program creates accounts at its addresses, so
+instruction, and `step` accepts each spec transaction's `transact` instruction (2a). The code run
+is built so that every signer is plain and only the program creates accounts at its addresses, so
 `SignerIsPlain` and `PdasOnlyByProgram` are not needed.
 
 `SpecRun C params`: a spec run from `initWorld params`, with the syscalls' groups and pairing
 and the program's key (`Mapping.lean`). -/
 
-
-/-- **Every spec run is a code run, except for spec transactions of findings L1 and A0.** For every
-    spec run `r` of this deployment (`RunOfDeployment`), some code run from genesis has spec run `r`
-    (`IsRunOf`: the same start, spec transactions and the worlds after them, admin changes and
-    signers, and pool account balance before each spec transaction). Or an address collision occurs
-    (`AddressCollision`, within one of `r`'s spec transactions: across spec transactions, the spec
-    already rejects a new nullifier account at an existing address, as Anchor's `init` does).
+/-- **Every spec run is a code run, except for spec transactions of findings L1 and A0.** For
+    every spec run `specRun` of this deployment (`toDeploymentData`), one of two cases holds:
+    - **A code run:** some code run from genesis, mapped into the spec (`toSpecRunData`), is
+      `specRun`: its start parameters, spec transactions, worlds and changes between spec
+      transactions agree with `specRun`'s up to its end (`AgreeUpTo`; the spec leaves later
+      entries free). Between `transact` instructions, and after the last one, the chain changed
+      only as the spec allows (`ChainChangesAllowed`).
+    - **A break:** an address collision occurs (`AddressCollision`), within one of `specRun`'s
+      spec transactions. Across spec transactions, the spec already rejects a new nullifier
+      account at an existing address, as Anchor's `init` does.
     Excluded, as it fails there (`Findings.lean`):
     - **L1:** a zero external amount (an internal transfer);
     - **A0:** `proof_a` is the 64 zero bytes. -/
@@ -265,16 +280,22 @@ theorem run_complete_except_L1_A0
     {params : Spec.InitParams}                         -- [input] the spec's start (`initWorld params`)
     (crypto : CryptoSucceeds d.crypto C)                   -- [assumption] the hash and syscalls return values
     (runtime : RuntimeFacts rent)                          -- [assumption] 64-bit `usize`, positive rent
-    (r : SpecRun C params)                                 -- a spec run...
-    (deployment : RunOfDeployment d rent params)           -- [premise] ...of this deployment
-    (notL1 : ∀ tx ∈ r.txs, tx.extAmt ≠ 0)                  -- [finding L1] excluded
-    (notA0 : ∀ tx ∈ r.txs, tx.π.A ≠ List.replicate 64 0) : -- [finding A0] excluded
+    (specRun : SpecRun C params)                           -- a spec run...
+    (deployment : params.deploymentData = toDeploymentData d rent)
+                                                           -- [premise] ...of this deployment, mapped
+    (notL1 : ∀ tx ∈ specRun.txs, tx.extAmt ≠ 0)            -- [finding L1] excluded
+    (notA0 : ∀ tx ∈ specRun.txs,
+      tx.π.A ≠ List.replicate 64 0) :                      -- [finding A0] excluded
     withSyscallSpec C in
-    (∃ s₀ steps sₙ,
-      CodeModel.Genesis d.programId s₀ ∧ CodeRun d s₀ steps sₙ ∧
-      IsRunOf d rent steps sₙ params r)
-      ∨ AddressCollision d (fromSpecProof '' {tx | tx ∈ r.txs}) := -- or a break: an address collision
-  or_collision (run_complete_of notSystem C laws hashes crypto runtime r deployment notL1 notA0)
+    (∃ s₀ steps sₙ data,                                  -- some code run
+      CodeModel.Genesis d.programId s₀ ∧ CodeRun d s₀ steps sₙ --   from genesis,
+      ∧ toSpecRunData d rent steps sₙ = some data           --   mapped into the spec,
+      ∧ specRun.data.AgreeUpTo data                         --   is `specRun`,
+      ∧ ChainChangesAllowed d rent steps sₙ data)          --   and the chain changed only as allowed
+      ∨ AddressCollision d (fromSpecProof '' {tx | tx ∈ specRun.txs}) :=
+                                                           -- or a break: an address collision
+  or_collision
+    (run_complete_of notSystem C laws hashes crypto runtime specRun deployment notL1 notA0)
 
 end
 

@@ -112,7 +112,6 @@ theorem subtreesF_set (a : Std.Array (Std.Array U8 32#usize) 26#usize) (i : Usiz
     rw [getElem!_pos _ _ (by simp [hlen]), getElem!_pos _ _ (by simp [hlen])]
     simp [Ne.symm hj']
 
-
 omit [Spec.PoseidonHashes] in
 /-- Setting a canonical value in an array of canonical values keeps them canonical. -/
 theorem set_canonical (a : Std.Array (Std.Array U8 32#usize) 26#usize) (i : Usize)
@@ -253,7 +252,6 @@ theorem appendLoop_ok (H : merkle_tree.Hasher Unit)
     show (toF cur, subtreesF a) = natFold (appendLevel index) init 26
     have h26 : it.start.val = 26 := by omega
     rw [h26] at hst; exact hst
-
 
 omit [Spec.PoseidonHashes] in
 theorem histF_set (a : Std.Array (Std.Array U8 32#usize) 100#usize) (i : Usize)
@@ -433,7 +431,6 @@ theorem append_ok (H : merkle_tree.Hasher Unit)
     simp only [Fin.val_add, Fin.val_ofNat, hi1v, hnriv]
     rw [Nat.mod_eq_of_lt hidx]
     simp
-
 
 omit [Spec.PoseidonHashes] in
 /-- A successful `append` keeps the tree's shape (no hash assumption needed). -/
@@ -881,22 +878,6 @@ theorem initLoop_subtrees (iter : core.ops.range.Range Usize)
     have hrr := (Result.ok_injective hr).symm
     subst hrr
     exact ha
-
-omit [Spec.PoseidonHashes] in
-/-- With no room, `append` returns `MerkleTreeFull` and leaves the tree as it was. -/
-theorem append_full (H : merkle_tree.Hasher Unit) (leaf : Std.Array U8 32#usize)
-    (t : merkle_tree.MerkleTreeAccount) (hheight : t.height.val = 26)
-    (hfull : 2 ^ 26 ≤ t.next_index.val) :
-    merkle_tree.append H leaf t = ok (.Err error.ErrorCode.MerkleTreeFull, t) := by
-  have hhu : (UScalar.cast .Usize t.height).val = 26 := by simp [hheight]
-  obtain ⟨mc', hmc', hmcv, -⟩ := okOf (UScalar.ShiftLeft_spec 1#u64 (UScalar.cast .Usize t.height)
-    (2 ^ 64) (by rw [hhu]; decide) (by simp [U64.size, U64.numBits]))
-  have hmcV : mc'.val = 2 ^ 26 := by rw [hmcv, hhu]; decide
-  have hno : ¬ t.next_index < mc' := by
-    intro h; have : t.next_index.val < mc'.val := h; omega
-  unfold merkle_tree.append
-  simp only [lift, bind_tc_ok]
-  rw [hmc', bind_tc_ok, if_neg hno]
 
 /-- Poseidon of canonical inputs is canonical (`HashesAgree.poseidon`). -/
 theorem HashesAgree.poseidon_canonical [Spec.Sha] {d : Deployment}

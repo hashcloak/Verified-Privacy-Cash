@@ -36,10 +36,10 @@ theorem toy_donation_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
       Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧ ProgramNotSystem toyD ∧
       PairingLaws toyC.e ∧ HashesAgree toyD ∧
-      TransactAssumptionsInRun toyD (eventsOf steps) ∧
-      ¬ AddressCollision toyD (proofsIn (eventsOf steps)) ∧
-      (∀ tx ix em, .program tx ix em ∈ eventsOf steps → SameRent toyRent tx.minimumBalance) ∧ Event.env ∈ eventsOf steps ∧
-      ∀ params r, IsRunOf toyD toyRent steps s params r → r.donated = 1 := by
+      TransactAssumptionsInRun toyD steps ∧
+      ¬ AddressCollision toyD (proofsIn steps) ∧
+      SameRentInRun toyRent steps ∧ (∃ step ∈ steps, step.event = .env) ∧
+      ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData toyD toyRent steps s = some r.data → r.donated = 1 := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, hTm,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
   have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
@@ -77,7 +77,7 @@ theorem toy_donation_nonvacuous :
     toy_noCollision _ (by
       intro tx a proof ext fee out1 out2 em hm
       simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
-      rcases hm with h | h | h <;> cases h; simp), ?_, by simp [eventsOf], ?_⟩
+      rcases hm with h | h | h <;> cases h; simp), SameRentInRun.of_events ?_, ⟨_, List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl⟩, ?_⟩
   · intro tx ix em hm
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with hev | hev | hev <;> cases hev
@@ -87,14 +87,15 @@ theorem toy_donation_nonvacuous :
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with h | h | h <;> cases h <;> rfl
   · intro params r hr
-    have hdep := hr.deployment
-    have htxs := hr.txs
-    have hpool := hdep.pool
-    have hrent := hdep.rentExemptMin
+    have htxs : r.txs = _ := txs_of_toSpecRunData hr
+    have hpool : params.pool = _ := (pool_of_toSpecRunData hr).1
+    have hrent : params.rentExemptMin = _ := (pool_of_toSpecRunData hr).2
     -- the spec sees the pool's balance before the deposit: 2 lamports
     -- the deposit is step 2, after the donation
-    have h0 : (r.updatedValues 0).balances (toPubkey toyD.poolAddress) = s₁d.lamports toyD.poolAddress :=
-      (hr.record (j := 0) rfl).1
+    have h0 : (r.updatedValues 0).balances (toPubkey toyD.poolAddress) = s₁d.lamports toyD.poolAddress := by
+      rw [show r.updatedValues 0 = _ from updatedValues_of_toSpecRunData hr 0]
+      show s₁d.lamports (fromPubkey (toPubkey toyD.poolAddress)) = _
+      rw [fromPubkey_toPubkey]
     have hb : s₁d.lamports toyD.poolAddress = 2 := by
       unfold PrivacyCash.Model.State.lamports
       rw [show toyD.poolAddress = tokenA from rfl, hs₁d, State.set_same]; rfl

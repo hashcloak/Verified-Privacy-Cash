@@ -39,9 +39,10 @@ G3 need it.
 | `SameRent` | the Solana transaction sees the rent the spec uses | the spec has one rent constant (by design) | S |
 | syscall contracts, `PairingLaws` | what the `alt_bn128` syscalls return means; `e(−a, b) = e(a, b)⁻¹` | core-model's contracts; bilinearity | S |
 | `TransactAssumptions.pdasDoNotSign` | no derived address signs a Solana transaction | a derived address has no private key | S |
-| `TransactAssumptions.distinctNullifiers` | an accepted proof's two input nullifiers differ | only the circuit checks this (finding I1) | S |
+| `TransactAssumptions.distinctNullifiers` | an accepted proof's two input nullifiers differ | only the circuit checks this; the program does not | S |
 | `CryptoSucceeds` | Poseidon and the syscalls return a value on valid input; the key's G2 points decode | `light-poseidon` and Solana's syscalls fail only on invalid input | C |
-| `RuntimeFacts` | `usize` is 64 bits; rent is positive | the program runs on 64-bit SBF; Solana charges for account metadata | C |
+| `RentIsPositive` | rent is positive | Solana charges for account metadata | S |
+| `RuntimeFacts` | `usize` is 64 bits; `RentIsPositive` | the program runs on 64-bit SBF | C |
 | `PdasOnlyByProgram` | only the program creates accounts at its derived addresses | creating one needs the address's signature | C |
 | `SignerIsPlain` (by design) | the signer is a system account with no data | the spec does not model owners; on Solana only such an account pays | C |
 
@@ -59,11 +60,11 @@ Labels say why a hypothesis is fair to assume, as in the spec; definitions in `R
 
 | Theorem | Says | Adds | Non-vacuity |
 |---|---|---|---|
-| `transact_connection` | if `step` accepts a `transact` instruction, the spec's `transact` holds | code run (premise); `RuntimeFacts`, `TransactAssumptions`, `SameRent` (asm) | `transact_connection_nonvacuous` |
-| `run_connection` | a code run is a spec run, or the program is not initialized | code run (premise); `TransactAssumptionsInRun` (`TransactAssumptions` per `transact` instruction), `SameRent` per instruction (asm) | `connection_nonvacuous`, `donation_nonvacuous`, `admin_change_nonvacuous` |
+| `transact_connection` | if `step` accepts a `transact` instruction, the spec's `transact` holds | code run (premise); `RentIsPositive`, `TransactAssumptions`, `SameRent` (asm) | `transact_connection_nonvacuous` |
+| `run_connection` | the code run, mapped by `toWorld`, is a spec run (`toSpecRunData`), or the program is not initialized | code run (premise); `TransactAssumptionsInRun` (`TransactAssumptions` per `transact` instruction), `SameRentInRun` (asm) | `connection_nonvacuous`, `donation_nonvacuous`, `admin_change_nonvacuous` |
 | `transact_complete_except_L1_A0` | what the spec allows, `step` accepts, ending in the spec's `transactEffects` | code run, program initialized, `AccountsListed` (premise); `CryptoSucceeds`, `RuntimeFacts`, `PdasOnlyByProgram`, `SameRent` (asm); `SignerIsPlain` (design); not L1, A0 (finding) | `transact_complete_nonvacuous` |
-| `run_complete_except_L1_A0` | a spec run is a code run's spec run | the deployment's pool (premise); `CryptoSucceeds`, `RuntimeFacts` (asm); no L1, A0 (finding) | `run_complete_nonvacuous` |
-| G1a–d, G5a–b `_code` | the goal holds of the code run's spec run | as `run_connection`; program initialized (premise) | `connection_nonvacuous`, `admin_change_nonvacuous` |
+| `run_complete_except_L1_A0` | every spec run is a code run, mapped by `toWorld` (`toSpecRunData`) | the deployment's pool (premise); `CryptoSucceeds`, `RuntimeFacts` (asm); no L1, A0 (finding) | `run_complete_nonvacuous` |
+| G1a–d, G5a–b `_code` | the goal holds of the code run's mapped spec run (`toSpecRunData`) | as `run_connection`; program initialized (premise) | `connection_nonvacuous`, `admin_change_nonvacuous` |
 | G2a, G4a–b `_code` | the goal holds of every accepted `transact` instruction | code run + accepted step (premise); `TransactAssumptions`, `SameRent` (asm) | `transact_connection_nonvacuous` |
 | `honestSpendIsAccepted_code` (G3a) | an honest spend is accepted, or a hash break | as `transact_complete`; nothing since the spec run's last spec transaction (premise); T1 (asm); `HonestSpend` (owner); `LimitsNotHit` (limit) | `liveness_code_nonvacuous` |
 | `adminsCannotLockWithdrawals_code` (G3b) | a withdrawal of `spentAmt ≥ 2` exists, half reaches the recipient, and is accepted | as G3a; no L1 (cannot arise); fewer limits | `liveness_code_nonvacuous` |
@@ -73,13 +74,12 @@ build has no `sorry`; check axioms with `#print axioms` (`REVIEWING.md`).
 
 ## Findings
 
-Details and recommendations: `FINDINGS.md`. Lean: `Findings.lean`, except I1.
+Details and recommendations: `FINDINGS.md`. Lean: `Findings.lean`.
 
 | ID | What | Effect on the results |
 |---|---|---|
 | L1 | the code rejects `extAmt = 0`, the internal transfer the docs describe | excluded from completeness and G3a; counterexample `transact_complete_fails_for_internal_transfer` |
 | A0 | the code rejects a proof whose `proof_a` is 64 zero bytes (the syscalls read it as the identity; arkworks rejects it) | excluded from completeness, G3a, G3b; counterexample `transact_complete_fails_for_zero_proof_a` |
-| I1 | only the circuit keeps the two input nullifiers distinct | assumed (`TransactAssumptions.distinctNullifiers`); without it `transact_connection` fails (`Proofs/ToyDup.lean`) |
 | F7 | a root can be evicted (after about 50 transactions) before an honest proof lands | a limit on G3a (`rootKnown`) |
 
 Where the docs are silent, the spec adds rules marked ADDED MANUALLY; `REPORT_NOTES.md`

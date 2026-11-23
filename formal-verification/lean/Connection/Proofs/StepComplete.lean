@@ -709,7 +709,7 @@ theorem transact_complete_square_pf
     apply pre.distinctNullifiers
     exact congrArg toF e
   have htx := transact_refines_of hstep hashes wf hsig
-    (rentPositive_of_sameRent runtime sameRent) (newDiffer_of_distinct noCollision)
+    (rentPositive_of_sameRent runtime.rentPositive sameRent) (newDiffer_of_distinct noCollision)
     distinctNullifiers sameRent
     (fun _ => pre.validZKP) rfl
   rw [hstep]

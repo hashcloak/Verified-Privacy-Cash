@@ -16,13 +16,6 @@ theorem moveN_other (B : Pubkey → ℕ) {u v k : Pubkey} (n : ℕ) (hu : k ≠ 
     moveN B u v n k = B k := by
   simp [moveN, Function.update_of_ne hu, Function.update_of_ne hv]
 
-theorem moveN_congr {B B' : Pubkey → ℕ} {R : Pubkey → Prop} (hBB : ∀ j, R j → B j = B' j)
-    {u v : Pubkey} (hu : R u) (hv : R v) (n : ℕ) : ∀ j, R j → moveN B u v n j = moveN B' u v n j := by
-  intro j hj
-  simp only [moveN, Function.update]
-  by_cases h1 : j = v <;> by_cases h2 : j = u <;> by_cases h3 : v = u <;>
-    simp [h1, h2, h3, hBB u hu, hBB v hv, hBB j hj]
-
 theorem leBytes32_leNat (l : List U8) (hl : l.length = 32) : leBytes32 (leNatOfList l) = l := by
   have hlt : leNatOfList l < 256 ^ 32 := by have := leNatOfList_lt l; rwa [hl] at this
   apply toBytes_inj
@@ -274,23 +267,6 @@ theorem initAccount_empty {pid : Pubkey} {s s' : State} {mb : Nat → U64} {paye
   · subst hk; simp [State.set, State.withBalances]; exact this
   · simp [State.set, hk, State.withBalances]; exact this
 
-/-- `moveN` at a point of `R` only reads `R`. -/
-theorem moveN_congr_at {B B' : Pubkey → ℕ} {R : Pubkey → Prop} (hBB : ∀ j, R j → B j = B' j)
-    (u v : Pubkey) (n : ℕ) : ∀ j, R j → moveN B u v n j = moveN B' u v n j := by
-  intro j hj
-  simp only [moveN, Function.update]
-  by_cases h1 : j = v <;> by_cases h2 : j = u <;> by_cases h3 : v = u <;> simp_all
-
-theorem moveN_mono {B B' : Pubkey → ℕ} (hle : ∀ j, B j ≤ B' j) {u : Pubkey} (hu : B u = B' u)
-    (v : Pubkey) (n : ℕ) : ∀ j, moveN B u v n j ≤ moveN B' u v n j := by
-  intro j
-  have := hle j; have := hle v
-  simp only [moveN, Function.update]
-  by_cases h1 : j = v <;> by_cases h2 : j = u <;> by_cases h3 : v = u <;> simp_all
-
-theorem lamportsOf_le (s : State) (k : Pubkey) : s.lamports k ≤ (s k).lamports.val :=
-  le_refl _
-
 /-- Anchor `init`, in general: the payer tops the address up by `top` (the whole rent if the
     address is empty, possibly nothing if it already holds enough; with a positive rent, exactly
     what the address is missing), then the account becomes the program's, with the given data. -/
@@ -446,12 +422,13 @@ theorem rentEffects_of_inits
   exact this.symm
 
 /-- The spec's rent, positive and equal to the sysvar's, makes the transaction's rent positive. -/
-theorem rentPositive_of_sameRent {rent : Nat → U64} {tx : TxEnv} (runtime : RuntimeFacts rent)
-    (sameRent : SameRent rent tx.minimumBalance) : tx.RentPositive := by
+theorem rentPositive_of_sameRent {rent : Nat → U64} {tx : TxEnv}
+    (rentPositive : RentIsPositive rent) (sameRent : SameRent rent tx.minimumBalance) :
+    tx.RentPositive := by
   intro mb h n
   have : rent = mb := Option.some.inj (sameRent.symm.trans h)
   subst this
-  exact runtime.rentPositive n
+  exact rentPositive n
 
 variable [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups]
   [AddCommGroup Spec.G1] [Module Spec.F Spec.G1]
@@ -1032,44 +1009,5 @@ theorem transact_refines
     Spec.transact inputs (toWorld d rent s) (toWorld d rent s') :=
   transact_refines_of hstep hashes wf
     (signerNotProgram_of_pdas hstep wf txAssumptions.pdasDoNotSign) hrentPos newAddressesDiffer txAssumptions.distinctNullifiers rentFixed hProofValid hmint
-
-/-- **One `transact`, up to changes allowed between transactions**: the spec's `transact` holds
-    from the old world after an allowed change, to a world from which an allowed change leads to
-    the new world. Here both changes are none. -/
-theorem transact_refines_between
-    {d : Deployment} {rent : Nat → U64} {s s' : State} {tx : TxEnv}
-    {a : TransactAccounts} {proof : zkcash_core.transact.Proof} {extAmount : I64} {fee : U64}
-    {out1 out2 : Slice U8} {events : List CommitmentData}
-    (hstep : step d s tx (.transact a proof extAmount fee out1 out2) = .ok (s', events))
-    (hashes : HashesAgree d)
-    (wf : WellFormed d s)
-    (txAssumptions : TransactAssumptions d tx.toTxContext proof) (hrentPos : tx.RentPositive)
-    (newAddressesDiffer : NewNullifierAddressesDiffer d proof)
-    (rentFixed : tx.minimumBalance = some rent)
-    (hProofValid : d.crypto.proofVerifier.verify proof = ok true →
-      Spec.proofValid (toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩))
-    (hmint : Spec.Deployment.solMint = toPubkey zkcash_core.transact.SOL_ADDRESS) :
-    let inputs := toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩
-    ∃ b₁ : Spec.UpdatedValuesBetweenTransacts, b₁.Allowed (toWorld d rent s) ∧
-      ∃ b₂ : Spec.UpdatedValuesBetweenTransacts,
-      Spec.transact inputs ((toWorld d rent s).withUpdatedValues b₁)
-        ((toWorld d rent s').withUpdatedValues b₂) ∧
-      (Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s')).Allowed
-        ((toWorld d rent s').withUpdatedValues b₂) ∧
-      b₁.adminChanges = [] ∧
-      b₁.balances (toPubkey d.poolAddress) = s.lamports d.poolAddress ∧
-      b₂.config = (toWorld d rent s').state.config ∧
-      b₂.balances (toPubkey d.poolAddress) = s'.lamports d.poolAddress := by
-  have htx :=
-    transact_refines hstep hashes wf txAssumptions hrentPos newAddressesDiffer rentFixed hProofValid
-      hmint
-  have h1 := Spec.World.withUpdatedValues_self (toWorld d rent s)
-  have h2 := Spec.World.withUpdatedValues_self (toWorld d rent s')
-  refine ⟨Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s),
-    Spec.UpdatedValuesBetweenTransacts.Allowed.self _ (toWorld_fit d rent s),
-    Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s'),
-    by rw [h1, h2]; exact htx, by rw [h2]; exact .self _ (toWorld_fit d rent s'), rfl, ?_, rfl, ?_⟩
-  · show s.lamports (fromPubkey (toPubkey d.poolAddress)) = _; rw [fromPubkey_toPubkey]
-  · show s'.lamports (fromPubkey (toPubkey d.poolAddress)) = _; rw [fromPubkey_toPubkey]
 
 end Connection

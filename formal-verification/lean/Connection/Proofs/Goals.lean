@@ -1,4 +1,4 @@
-import Connection.Proofs.Run
+import Connection.Proofs.RunMapsToSpec
 import Connection.Proofs.StepComplete
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
@@ -27,50 +27,50 @@ include hgen hrun hpid C laws hashes runFacts sameRent hi
 
 theorem spends_are_genuine_pf :
     withSyscallSpec C in
-    ∃ params r, IsRunOf d rent steps s params r ∧
+    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData d rent steps s = some r.data ∧
       ∀ wit, r.WitnessesFor wit → Spec.Goals.SpendsAreGenuine r wit :=
   withSyscallSpec C in
-  run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
+  mapped_run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
     fun params r => Spec.Goals.spends_are_genuine params r
 
 theorem no_double_spend_pf :
     withSyscallSpec C in
-    ∃ params r, IsRunOf d rent steps s params r ∧
+    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData d rent steps s = some r.data ∧
       ∀ wit, r.WitnessesFor wit → Spec.Goals.NoDoubleSpend r wit :=
   withSyscallSpec C in
-  run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
+  mapped_run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
     fun params r => Spec.Goals.no_double_spend params r
 
 theorem pool_backs_notes_pf :
     withSyscallSpec C in
-    ∃ params r, IsRunOf d rent steps s params r ∧
+    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData d rent steps s = some r.data ∧
       ∀ wit, r.WitnessesFor wit → Spec.Goals.PoolBacksNotes params r wit :=
   withSyscallSpec C in
-  run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
+  mapped_run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
     fun params r => Spec.Goals.balance params r
 
 theorem only_owner_spends_pf :
     withSyscallSpec C in
-    ∃ params r, IsRunOf d rent steps s params r ∧
+    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData d rent steps s = some r.data ∧
       ∀ wit, r.WitnessesFor wit → Spec.Goals.OnlyOwnerSpends r wit :=
   withSyscallSpec C in
-  run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
+  mapped_run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
     fun params r => Spec.Goals.honest_note_spent_only_with_owner_key params r
 
 theorem only_authorities_change_config_pf :
     withSyscallSpec C in
-    ∃ params r, IsRunOf d rent steps s params r ∧
+    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData d rent steps s = some r.data ∧
       Spec.Goals.OnlyAuthoritiesChangeConfig params r :=
   withSyscallSpec C in
-  run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
+  mapped_run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
     fun params r => Spec.Goals.only_authorities_change_config params r
 
 theorem admin_powers_limited_pf :
     withSyscallSpec C in
-    ∃ params r, IsRunOf d rent steps s params r ∧
+    ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData d rent steps s = some r.data ∧
       Spec.Goals.AdminPowersLimited params r :=
   withSyscallSpec C in
-  run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
+  mapped_run_satisfies hgen hrun hpid C laws hashes runFacts sameRent hi _
     fun params r => Spec.Goals.admin_powers_limited params r
 
 end
