@@ -121,7 +121,7 @@ theorem toy_complete_examples :
   have hrun : Run toyD toyS0 [.program toyTx (.initialize toyInitA) []] s₁ :=
     .program hinitStep toyTx_rentPositive (.nil _)
   have pre₀ : SpecAllows (d := toyD) toyC toyRent s₁ depTx :=
-    (transact_connection_pf ⟨_, _, toyGenesis, hrun⟩ hpid (.program h2 toyTx_rentPositive (.nil _)) toyC toyLaws
+    (transact_sound_pf ⟨_, _, toyGenesis, hrun⟩ hpid (.program h2 toyTx_rentPositive (.nil _)) toyC toyLaws
       toyHashesAgree depAssumptions depAddressesDiffer depRent).1
   refine ⟨s₁, hrun, ?_, ?_, ?_, pre₀, ?_, ?_⟩
   · exact ⟨⟨tree, by unfold HoldsTree; rw [show toyD.treeAddress = treeA from rfl, hT]; exact ⟨rfl, rfl⟩⟩,

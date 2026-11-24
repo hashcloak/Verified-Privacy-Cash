@@ -31,7 +31,7 @@ def NullifiersDiffer (xs : List (Std.Array U8 32#usize)) : Prop := xs[3]! ≠ xs
     `proof`. It has two parts:
     - no program-derived address signs the Solana transaction (a Solana fact);
     - the circuit gives the proof two distinct input nullifiers (an assumption about the circuit).
-    `transact_connection` assumes it for its instruction, and `run_connection` for every
+    `transact_sound` assumes it for its instruction, and `run_sound` for every
     `transact` instruction of the code run (`TransactAssumptionsInRun`). -/
 structure TransactAssumptions (d : CodeModel.Deployment) (ctx : CodeModel.TxContext)
     (proof : CodeModel.Proof) : Prop where
@@ -47,11 +47,9 @@ structure TransactAssumptions (d : CodeModel.Deployment) (ctx : CodeModel.TxCont
 /-- `TransactAssumptionsInRun d steps` (assumption, for a code run): `TransactAssumptions` holds
     for every `transact` instruction that the code run `steps` accepted. -/
 def TransactAssumptionsInRun (d : CodeModel.Deployment) (steps : List RunStep) : Prop :=
-  ∀ step ∈ steps,                                         -- for every step of the code run,
-    ∀ txEnv accounts proof extAmount fee out1 out2 emitted,
-      step.event = .program txEnv (.transact accounts proof extAmount fee out1 out2) emitted →
-                                                          -- if it is a `transact` instruction:
-        TransactAssumptions d txEnv.toTxContext proof     -- these assumptions hold
+  ∀ step ∈ steps, ∀ t,                                    -- for every step of the code run,
+    step.asTransact? = some t →                           -- if it is a `transact` instruction `t`:
+      TransactAssumptions d t.tx.ctx t.tx.args.proof      -- these assumptions hold
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]

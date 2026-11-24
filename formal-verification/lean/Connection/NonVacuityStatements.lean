@@ -6,19 +6,19 @@ open Aeneas Aeneas.Std Result
 REVIEW SURFACE. The hypotheses of the connection theorems can all hold together, shown on
 example code runs. Kept apart, as in the spec: the theorems do not depend on the examples,
 whose proofs (not for review) are in `Proofs/Toy*.lean`. "Every hypothesis of a theorem holds"
-is one named claim per theorem (`TransactConnectionHypotheses`, …, in `Hypotheses.lean`).
+is one named claim per theorem (`TransactSoundHypotheses`, …, in `Hypotheses.lean`).
 
 ## Non-vacuity
 
 All in one example deployment:
 - **`connection_nonvacuous`:** `initialize`, a deposit of 2 lamports, then a withdrawal of 1
-  lamport with fee 1 spending the deposit's note. Meets every hypothesis of `run_connection`
+  lamport with fee 1 spending the deposit's note. Meets every hypothesis of `run_sound`
   and of the goals about histories (`CodeModelStatements.lean`), with a real spend.
 - **`donation_nonvacuous`:** `initialize`, an outside action sending 1 lamport to the pool,
-  then the deposit. Meets every hypothesis of `run_connection`; the spec run counts the
+  then the deposit. Meets every hypothesis of `run_sound`; the spec run counts the
   lamport as donated.
-- **`transact_connection_nonvacuous`:** the deposit and the withdrawal each meet every
-  hypothesis of `transact_connection` (so also of G2a, G4a, G4b for the code).
+- **`transact_sound_nonvacuous`:** the deposit and the withdrawal each meet every
+  hypothesis of `transact_sound` (so also of G2a, G4a, G4b for the code).
 - **`transact_complete_nonvacuous`:** after `initialize`, the deposit meets every hypothesis of
   `transact_complete_except_L1_A0`, and the spec allows it.
 - **`run_complete_nonvacuous`:** the spec run of `initialize` and the deposit meets every
@@ -37,73 +37,77 @@ namespace Connection
 section
 attribute [local instance] Toy.toyPoseidon Toy.toySpecSha
 
+-- The spec's groups, pairing and key are the example deployment's, as `run_sound` fixes them.
+attribute [local instance] Toy.toySpecGroups Toy.toySpecG1Group Toy.toySpecG1Module
+  Toy.toySpecGTGroup Toy.toySpecPairing Toy.toySpecDeployment in
 /-- **The connection theorems are not vacuous, with a real spend**: a code run with a deposit
     and then a withdrawal.
-    - **`run_connection`'s hypotheses** all hold (`RunConnectionHypotheses`);
-    - **the goals' hypotheses** hold: the program is initialized, and `wit` are circuit
-      witnesses for both spec transactions. These are the spec transactions of the code run's
-      mapped spec run (`toSpecRunData`), so `wit` are witnesses for that spec run;
+    - **`run_sound`'s hypotheses** all hold (`RunSoundHypotheses`);
+    - **the goals' hypotheses** hold: the program is initialized, and the code run's spec run
+      (`IsSpecRunOf`) has two spec transactions, with circuit witnesses `wit` for both;
     - **a real spend:** the withdrawal spends a non-zero note, the deposit's, at leaf 0.
     So G1a–G1d are not vacuous on a spend. -/
 theorem connection_nonvacuous :
-    ∃ (d : CodeModel.Deployment)
-      (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit)
-      (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      -- every hypothesis of `run_connection`, and no address collision
-      RunConnectionHypotheses d Toy.toyRent C s₀ steps sₙ
-      -- the program is initialized, and the code run has two `transact` instructions
-      ∧ Initialized d sₙ ∧ (toTxInputs steps).length = 2
-      -- with circuit witnesses for both spec transactions
-      ∧ ∃ wit : ℕ → Spec.Witness,
-        (∀ j (h : j < (toTxInputs steps).length),
-          Spec.RelationS (toTxInputs steps)[j].pubInputs (wit j))
-        -- in which spec transaction 1 spends a real note, the one the deposit put at leaf 0
-        ∧ (wit 1).inAmt 0 ≠ 0 ∧ Spec.openedPos wit 1 0 = 0
-        ∧ (wit 1).inNote 0 = Spec.leafNote wit 0 :=
+    ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
+      -- every hypothesis of `run_sound`, for the example deployment, and no address collision
+      RunSoundHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
+      -- the program is initialized
+      ∧ Initialized Toy.toyD sₙ
+      -- the code run's spec run has two spec transactions
+      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
+          specRun.IsSpecRunOf Toy.toyD Toy.toyRent steps → specRun.txs.length = 2
+          -- with circuit witnesses for both
+          ∧ ∃ wit : ℕ → Spec.Witness,
+            (∀ j (h : j < specRun.txs.length), Spec.RelationS specRun.txs[j].pubInputs (wit j))
+            -- in which spec transaction 1 spends a real note, the one the deposit put at leaf 0
+            ∧ (wit 1).inAmt 0 ≠ 0 ∧ Spec.openedPos wit 1 0 = 0
+            ∧ (wit 1).inNote 0 = Spec.leafNote wit 0 :=
   Toy.examples_connection_nonvacuous
 
 section
--- The spec's groups, pairing and key are the example deployment's, as `run_connection` fixes
+-- The spec's groups, pairing and key are the example deployment's, as `run_sound` fixes
 -- them (`syscallGroups`, `syscallPairing`, `programKey`).
 attribute [local instance] Toy.toySpecGroups Toy.toySpecG1Group
   Toy.toySpecG1Module Toy.toySpecGTGroup Toy.toySpecPairing Toy.toySpecDeployment
 
-/-- **`run_connection` is not vacuous on an outside action**: the code run `initialize`, an
+/-- **`run_sound` is not vacuous on an outside action**: the code run `initialize`, an
     outside action (`EnvStep`) sending 1 lamport to the pool, then a deposit of 2 lamports.
-    - **`run_connection`'s hypotheses** all hold (`RunConnectionHypotheses`);
-    - **the outside action reaches the spec:** its mapped spec run (`toSpecRunData`) counts the
-      lamport as donated (`specRun.donated = 1`). -/
+    - **`run_sound`'s hypotheses** all hold (`RunSoundHypotheses`);
+    - **the outside action reaches the spec:** its spec run (`IsSpecRunOf`) counts the lamport as
+      donated (`specRun.donated = 1`). -/
 theorem donation_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      -- every hypothesis of `run_connection`, for the example deployment, and no address
+      -- every hypothesis of `run_sound`, for the example deployment, and no address
       -- collision
-      RunConnectionHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
+      RunSoundHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
       -- the code run contains an outside action
       ∧ (∃ step ∈ steps, step.event = .env)
       -- and its mapped spec run counts 1 lamport as donated
-      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)), toSpecRunData Toy.toyD Toy.toyRent steps sₙ = some specRun.data →
+      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
+          specRun.IsSpecRunOf Toy.toyD Toy.toyRent steps →
           specRun.donated = 1 :=
   Toy.examples_donation_nonvacuous
 
 end
 
-/-- **`transact_connection` is not vacuous, for a deposit and for a withdrawal**: in one
+/-- **`transact_sound` is not vacuous, for a deposit and for a withdrawal**: in one
     deployment, the code accepts a deposit (`extAmount > 0`) and a withdrawal (`extAmount < 0`),
-    each meeting every hypothesis of `transact_connection` (`TransactConnectionHypotheses`).
+    each meeting every hypothesis of `transact_sound` (`TransactSoundHypotheses`).
     Together they cover both payment paths: the signer pays the pool, and the pool pays the
     recipient. -/
-theorem transact_connection_nonvacuous :
+theorem transact_sound_nonvacuous :
     ∃ (d : CodeModel.Deployment) (rent : Nat → U64)
       (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit),
       -- a deposit the code accepts, meeting every hypothesis
       (∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (s : CodeModel.State),
-        TransactConnectionHypotheses d rent C tx sysvarRent s
+        TransactSoundHypotheses d rent C tx sysvarRent s
         ∧ Accepts d s (tx.env sysvarRent) tx.instruction ∧ tx.args.extAmount.val > 0)
       -- and a withdrawal the code accepts, meeting every hypothesis
       ∧ (∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (s : CodeModel.State),
-        TransactConnectionHypotheses d rent C tx sysvarRent s
+        TransactSoundHypotheses d rent C tx sysvarRent s
         ∧ Accepts d s (tx.env sysvarRent) tx.instruction ∧ tx.args.extAmount.val < 0) :=
-  Toy.examples_transact_connection_nonvacuous
+  Toy.examples_transact_sound_nonvacuous
+
 
 /-- **`transact_complete_except_L1_A0` is not vacuous**: after `initialize`, a deposit of 2
     lamports (not L1) whose `proof_a` is the key's `alpha` (not A0) meets every hypothesis

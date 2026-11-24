@@ -1,3 +1,4 @@
+import Connection.Proofs.Records
 import Connection.Proofs.ToySpend
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
@@ -5,9 +6,9 @@ open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 Genesis, `initialize`, an outside action (`EnvStep`) that sends 1 lamport to the pool, then the
 deposit of 2 lamports of `Connection/Proofs/ToyRun.lean` (from a pool holding 2 lamports instead
-of 1). Every hypothesis of `run_connection` holds, and every spec run of the code run counts the
+of 1). Every hypothesis of `run_sound` holds, and every spec run of the code run counts the
 lamport as donated: `r.donated = 1` (`toy_donation_nonvacuous`). So the `.env` case of
-`run_connection` is exercised, from `EnvStep` to the spec's `poolGains` and `Run.donated`. -/
+`run_sound` is exercised, from `EnvStep` to the spec's `poolGains` and `Run.donated`. -/
 
 namespace Connection.Toy
 open zkcash_core
@@ -29,9 +30,9 @@ theorem toy_donation_env {s₁ : State} {token : admin.TreeTokenAccount}
   · rw [State.set_other _ _ hk]
     exact ⟨fun h => ⟨h, rfl, le_refl _⟩, hnp k⟩
 
-/-- **The hypotheses of `run_connection` hold with a donation inside the run.** The code run
+/-- **The hypotheses of `run_sound` hold with a donation inside the run.** The code run
     `initialize`, a donation of 1 lamport to the pool, deposit satisfies every hypothesis of
-    `run_connection`, and every spec run of it counts 1 lamport as donated. -/
+    `run_sound`, and every spec run of it counts 1 lamport as donated. -/
 theorem toy_donation_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
       Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧ ProgramNotSystem toyD ∧
@@ -39,7 +40,8 @@ theorem toy_donation_nonvacuous :
       TransactAssumptionsInRun toyD steps ∧
       ¬ AddressCollision toyD (proofsIn steps) ∧
       SameRentInRun toyRent steps ∧ (∃ step ∈ steps, step.event = .env) ∧
-      ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData toyD toyRent steps s = some r.data → r.donated = 1 := by
+      ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
+        r.IsSpecRunOf toyD toyRent steps → r.donated = 1 := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, hTm,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
   have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
@@ -87,13 +89,13 @@ theorem toy_donation_nonvacuous :
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with h | h | h <;> cases h <;> rfl
   · intro params r hr
-    have htxs : r.txs = _ := txs_of_toSpecRunData hr
-    have hpool : params.pool = _ := (pool_of_toSpecRunData hr).1
-    have hrent : params.rentExemptMin = _ := (pool_of_toSpecRunData hr).2
+    have htxs : r.txs = _ := hr.txs_eq
+    have hpool : params.pool = _ := deployment_pool hr.deployment
+    have hrent : params.rentExemptMin = _ := deployment_rentExemptMin hr.deployment
     -- the spec sees the pool's balance before the deposit: 2 lamports
     -- the deposit is step 2, after the donation
     have h0 : (r.updatedValues 0).balances (toPubkey toyD.poolAddress) = s₁d.lamports toyD.poolAddress := by
-      rw [show r.updatedValues 0 = _ from updatedValues_of_toSpecRunData hr 0]
+      rw [hr.updatedValues_eq s₂ 0 (by rw [htxs]; exact Nat.zero_lt_one)]
       show s₁d.lamports (fromPubkey (toPubkey toyD.poolAddress)) = _
       rw [fromPubkey_toPubkey]
     have hb : s₁d.lamports toyD.poolAddress = 2 := by

@@ -1,4 +1,4 @@
-import Connection.Proofs.RunMapsToSpec
+import Connection.Proofs.Records
 import Connection.Proofs.StepComplete
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
@@ -538,7 +538,7 @@ theorem admin_complete {d : Deployment} {rent : Nat → U64} {s : State}
     (wf : WellFormed d s) (tidy : Tidy d s) (hi : Initialized d s) (ch : Spec.AdminChange)
     (c' : Spec.config) (happly : ch.apply (toWorld d rent s).state.config = .accepted c') :
     ∃ s', step d s (txWith rent (ch.signers.map fromPubkey)) (adminIx d s ch.action) = .ok (s', []) ∧
-      adminChanges d [⟨s, .program (txWith rent (ch.signers.map fromPubkey)) (adminIx d s ch.action) [], s'⟩] = [ch] ∧
+      adminChangesOf d [⟨s, .program (txWith rent (ch.signers.map fromPubkey)) (adminIx d s ch.action) [], s'⟩] = [ch] ∧
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues ⟨(toWorld d rent s).balances, c', []⟩ ∧
       Tidy d s' ∧ Initialized d s' := by
   obtain ⟨⟨t, ht⟩, ⟨p, hp⟩, ⟨cfg, hc⟩⟩ := hi
@@ -547,10 +547,10 @@ theorem admin_complete {d : Deployment} {rent : Nat → U64} {s : State}
   set tx := txWith rent (ch.signers.map fromPubkey) with htx
   -- the world after a step that only rewrote one account's data
   have finish : ∀ s' : State, ∀ ix : Instruction, (∀ k, (s' k).lamports = (s k).lamports) →
-      step d s tx ix = .ok (s', []) → adminChanges d [⟨s, .program tx ix [], s'⟩] = [ch] →
+      step d s tx ix = .ok (s', []) → adminChangesOf d [⟨s, .program tx ix [], s'⟩] = [ch] →
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues
-        (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx ix [], s'⟩])) →
-      (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx ix [], s'⟩])).Allowed (toWorld d rent s) →
+        (recordChanges (toWorld d rent s') (adminChangesOf d [⟨s, .program tx ix [], s'⟩])) →
+      (recordChanges (toWorld d rent s') (adminChangesOf d [⟨s, .program tx ix [], s'⟩])).Allowed (toWorld d rent s) →
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues ⟨(toWorld d rent s).balances, c', []⟩ := by
     intro s' ix hlam _ hrec hw ha
     have hreach := ha.config
@@ -593,9 +593,10 @@ theorem admin_complete {d : Deployment} {rent : Nat → U64} {s : State}
     have hstep : step d s tx (.updateDepositLimit a (limitArg l)) = .ok (s', []) := by
       show (do let s' ← execUpdateDepositLimit d s tx a (limitArg l); pure (s', [])) = _
       rw [hexec]; rfl
-    have hrec : adminChanges d [⟨s, .program tx (.updateDepositLimit a (limitArg l)) [], s'⟩] =
+    have hrec : adminChangesOf d [⟨s, .program tx (.updateDepositLimit a (limitArg l)) [], s'⟩] =
         [⟨signers, .depositLimit l⟩] := by
-      simp only [adminChanges, List.filterMap_cons, List.filterMap_nil, htx, txWith, signers_roundtrip, limitArg_val hl]
+      simp only [adminChangesOf, toMappedStepKind, List.filterMap_cons, List.filterMap_nil, htx,
+        txWith, signers_roundtrip, limitArg_val hl]
     obtain ⟨hi', hw, hal⟩ := udl_between (rent := rent) wf ⟨⟨t, ht⟩, ⟨p, hp⟩, ⟨cfg, hc⟩⟩ hexec
     rw [hix]
     refine ⟨s', hstep, hrec, finish s' _ (fun k => set_data_lamports k) hstep hrec hw hal, ?_, hi'⟩
@@ -632,9 +633,10 @@ theorem admin_complete {d : Deployment} {rent : Nat → U64} {s : State}
     have hstep : step d s tx (.updateGlobalConfig a (some (rateArg dr)) (some (rateArg wr))
         (some (rateArg m))) = .ok (s', []) := by
       unfold step; simp only; rw [hexec]; rfl
-    have hrec : adminChanges d [⟨s, .program tx (.updateGlobalConfig a (some (rateArg dr)) (some (rateArg wr))
+    have hrec : adminChangesOf d [⟨s, .program tx (.updateGlobalConfig a (some (rateArg dr)) (some (rateArg wr))
         (some (rateArg m))) [], s'⟩] = [⟨signers, .feeSettings dr wr m⟩] := by
-      simp only [adminChanges, List.filterMap_cons, List.filterMap_nil, htx, txWith, signers_roundtrip, Option.getD_some, rateArg_val hdr,
+      simp only [adminChangesOf, toMappedStepKind, List.filterMap_cons, List.filterMap_nil, htx,
+        txWith, signers_roundtrip, Option.getD_some, rateArg_val hdr,
         rateArg_val hwr, rateArg_val hm]
     obtain ⟨hi', hw, hal⟩ := ugc_between (rent := rent) wf ⟨⟨t, ht⟩, ⟨p, hp⟩, ⟨cfg, hc⟩⟩ hexec
     rw [hix]
@@ -898,7 +900,7 @@ theorem admin_chain {d : Deployment} {rent : Nat → U64} {s₀ : State}
       ∃ steps s', CodeRun d s steps s' ∧ Tidy d s' ∧ Initialized d s' ∧
         toWorld d rent s' = (toWorld d rent s).withUpdatedValues ⟨(toWorld d rent s).balances, c₂, []⟩ ∧
         (∀ x ∈ steps, x.isTransact = false ∧ x.isInitialize = false) ∧
-        adminChanges d steps = chs := by
+        adminChangesOf d steps = chs := by
   induction hr with
   | noChange c =>
     intro s pre _ _ tidy hi hc
@@ -949,8 +951,8 @@ theorem toTxInputs_fromSpec {d : Deployment} {rent : Nat → U64} {s : State}
     hpre.encOutLength hpre.solMint]
 
 /-- **Completeness over runs (proof).** Every spec run of this deployment, without transactions of
-    findings L1 and A0 and without address collisions, is the mapped spec run of a code run from
-    genesis (`toSpecRunData`). -/
+    findings L1 and A0 and without address collisions, is the spec run of a code run from
+    genesis, which the walk maps onto `r`'s data by index. -/
 theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
     (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
@@ -967,9 +969,11 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
     (nocol : withSyscallSpec C in
       ∀ j (h : j < r.txs.length), ¬ AddressCollision d {fromSpecProof r.txs[j]}) :
     withSyscallSpec C in
-    ∃ sGenesis steps s data, Genesis d.programId sGenesis ∧ CodeRun d sGenesis steps s ∧
-      toSpecRunData d rent steps s = some data ∧ r.data.AgreeUpTo data ∧
-      ChainChangesAllowed d rent steps s data := by
+    ∃ sGenesis steps s, Genesis d.programId sGenesis ∧ CodeRun d sGenesis steps s ∧
+      MapsToSpecRun d rent steps s params ∧ r.txs = toTxInputs steps ∧
+      (∀ j ≤ r.txs.length, r.ws j = worldAfterTransacts d rent (Spec.initWorld params) steps j) ∧
+      (∀ j < r.txs.length, r.updatedValues j = ⟨(worldBeforeTransact d rent steps s j).balances,
+        (worldBeforeTransact d rent steps s j).state.config, adminChangesBefore d steps j⟩) := by
   withSyscallSpec C
   set s₀ := genesisFor d rent params.balances with hs₀
   obtain ⟨hgen, s₁, hinit, hw₁, tidy₁, hi₁⟩ := init_complete hpid hashes runtime.rentPositive hdist dep
@@ -987,20 +991,18 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
     induction k with
     | zero =>
       intro _
-      refine ⟨_, s₁, hp₁, tidy₁, hi₁, by rw [hw₁, r.start], rfl, ⟨dep, rfl, ?_, ?_, ?_⟩, rfl, rfl,
+      refine ⟨_, s₁, hp₁, tidy₁, hi₁, by rw [hw₁, r.start], rfl, ⟨dep, rfl, ?_, ?_, ?_, ⟨[], ⟨s₀, .program (txWith rent (List.map fromPubkey params.signers)) (.initialize (initAccounts d (fromPubkey params.initializer))) [], s₁⟩, [], rfl, by simp, rfl, by simp⟩⟩, rfl, rfl,
         ?_, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
       · intro st hst txEnv a em he
         obtain rfl := List.mem_singleton.mp hst
         simp only [Event.program.injEq, Instruction.initialize.injEq] at he
         obtain ⟨rfl, rfl, -⟩ := he
-        refine ⟨?_, startWorldOf_eq dep (by rw [hw₁]) fun x hp hc ht => ?_⟩
-        · have hcfg : params.cfg = (toWorld d rent s₁).state.config := by rw [hw₁]; rfl
-          simp only [Spec.InitParams.data, toInitParamsData, dep, hcfg]
-          rw [show (initAccounts d (fromPubkey params.initializer)).authority =
-              fromPubkey params.initializer from rfl,
-            show (txWith rent (List.map fromPubkey params.signers)).signers =
-              List.map fromPubkey params.signers from rfl,
-            toPubkey_fromPubkey, signers_roundtrip]
+        refine ⟨dep, ?_, ?_, by rw [hw₁]; rfl,
+          startWorldOf_eq dep (by rw [hw₁]) (fun x hp hc ht => ?_), hw₁ ▸ AllowedChange.refl d rent s₁⟩
+        · show params.initializer = toPubkey (fromPubkey params.initializer)
+          rw [toPubkey_fromPubkey]
+        · show params.signers = (List.map fromPubkey params.signers).map toPubkey
+          rw [signers_roundtrip]
         · rw [hw₁]
           simp only [Spec.initWorld]
           rw [Function.update_of_ne hp, Function.update_of_ne hc, Function.update_of_ne ht]
@@ -1009,8 +1011,8 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
         simp at he
       · intro j hj
         obtain rfl : j = 0 := by simpa [RunStep.isTransact] using hj
-        show AllowedBetweenTransacts (Spec.initWorld params) [] (toWorld d rent s₁)
-        have h := AllowedBetweenTransacts.refl d rent s₁
+        show AllowedChange (Spec.initWorld params) [] (toWorld d rent s₁)
+        have h := AllowedChange.refl d rent s₁
         rw [hw₁] at h ⊢
         exact h
       · intro j hj
@@ -1059,10 +1061,10 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
         · exact hnoA x hx
         · rw [List.mem_singleton.mp hx]; exact ⟨rfl, rfl⟩
       have hm : ∀ x ∈ stA ++ [⟨sA, .env, sE⟩], x.isTransact = false := fun x hx => (hmore x hx).1
-      have hadmMore : adminChanges d (stA ++ [⟨sA, .env, sE⟩]) = (r.updatedValues k).adminChanges := by
+      have hadmMore : adminChangesOf d (stA ++ [⟨sA, .env, sE⟩]) = (r.updatedValues k).adminChanges := by
         rw [adminChanges_append, hadmA]
-        simp [adminChanges]
-      have hchange : AllowedBetweenTransacts (toWorld d rent s) (adminChanges d (stA ++ [⟨sA, .env, sE⟩]))
+        simp [adminChangesOf, toMappedStepKind]
+      have hchange : AllowedChange (toWorld d rent s) (adminChangesOf d (stA ++ [⟨sA, .env, sE⟩]))
           (toWorld d rent sE) := by
         rw [hadmMore, hw, hwE']
         exact ⟨r.allowed k hk', rfl⟩
@@ -1131,12 +1133,13 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
   -- the end
   obtain ⟨steps, s, hp, -, -, -, hrt, hmap, -, -, hworlds, hchanges⟩ := key r.txs.length le_rfl
   have htxs : r.txs = toTxInputs steps := (hrt.trans (List.take_length)).symm
-  exact ⟨s₀, steps, s, _, hgen, hp, hmap.toSpecRunData_eq,
-    ⟨rfl, htxs, fun j hj => (hworlds j hj).symm, hchanges⟩,
-    hmap.chainChangesAllowed⟩
+  exact ⟨s₀, steps, s, hgen, hp, hmap, htxs, fun j hj => (hworlds j hj).symm,
+    fun j hj => hchanges j hj⟩
 
 /-- `run_complete_pf` with the exclusions as `run_complete_except_L1_A0` states them: over the
-    run's transactions, and no address collision (`AddressCollision`). -/
+    run's transactions, and no address collision (`AddressCollision`); and its conclusion as
+    `run_complete_except_L1_A0` states it: the code run, split at `initialize`, cut and mapped, is
+    `r`, and 2a holds at each of its `transact` instructions. -/
 theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.InitParams}
     (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
@@ -1145,15 +1148,53 @@ theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.Ini
     (notL1 : ∀ tx ∈ r.txs, tx.extAmt ≠ 0) (notA0 : ∀ tx ∈ r.txs, tx.π.A ≠ List.replicate 64 0)
     (hc : ¬ AddressCollision d (fromSpecProof '' {tx | tx ∈ r.txs})) :
     withSyscallSpec C in
-    ∃ sGenesis steps s data, Genesis d.programId sGenesis ∧ CodeRun d sGenesis steps s ∧
-      toSpecRunData d rent steps s = some data ∧ r.data.AgreeUpTo data ∧
-      ChainChangesAllowed d rent steps s data :=
-  run_complete_pf hpid C laws hashes crypto runtime
+    ∃ (s₀ : State) (steps : List RunStep) (sₙ : State) (preInit : List RunStep) (init : RunStep)
+       (run : List RunStep),
+       Genesis d.programId s₀ ∧ CodeRun d s₀ steps sₙ
+       ∧ steps = preInit ++ init :: run
+       ∧ (∀ step ∈ preInit, step.event = .env)
+       ∧ InitializeStarts d rent init params
+       ∧ let split := splitAtTransacts run
+         r.txs = split.specTxs
+         ∧ (∀ j ≤ r.txs.length, r.ws j = split.specWorlds d rent params j)
+         ∧ (∀ j < r.txs.length, r.updatedValues j = split.specUpdatedValues d rent params j)
+         ∧ (∀ t ∈ split.transacts,
+              SpecAllows C rent t.before t.tx
+              ∧ toWorld d rent t.after
+                  = Spec.transactEffects (toInputs t.tx) (toWorld d rent t.before)) := by
+  withSyscallSpec C
+  obtain ⟨s₀, steps, s, hgen, hp, hmap, htxs, hws, huv⟩ := run_complete_pf hpid C laws hashes
+    crypto runtime
     (singleton_pdas_distinct_of _ _ _ (distinct_of_noCollision (fun h => hc (Or.inl h))))
     params r dep (fun _ hj => notL1 _ (List.getElem_mem hj)) (fun _ hj => notA0 _ (List.getElem_mem hj))
     (fun _ hj h => hc (by
       rcases h with h | ⟨p, rfl, h⟩
       exacts [Or.inl h, Or.inr ⟨_, ⟨_, List.getElem_mem hj, rfl⟩, h⟩]))
+  obtain ⟨preInit, init, run, hs, hpre, hinit, -⟩ := hmap.split
+  obtain ⟨hT, hW, hU, hBA⟩ := walkData_eq (d := d) (rent := rent) (params := params) s hs hpre hinit
+  have htx : r.txs = (splitAtTransacts run).specTxs := htxs.trans hT
+  refine ⟨s₀, steps, s, preInit, init, run, hgen, hp, hs, hpre, hmap.initializeStarts hs hinit,
+    htx, fun j hj => (hws j hj).trans (hW j (htx ▸ hj)),
+    fun j hj => (huv j hj).trans (hU j (htx ▸ hj)), fun t ht => ?_⟩
+  -- 2a at the segment's `transact` instruction: the spec run's transaction `j` is its square
+  obtain ⟨seg, hseg, rfl⟩ := List.mem_map.mp ht
+  obtain ⟨j, hjc⟩ := List.mem_iff_getElem?.mp hseg
+  have hjlt : j < (splitAtTransacts run).segments.length := (List.getElem?_eq_some_iff.mp hjc).1
+  have hlen : r.txs.length = (splitAtTransacts run).segments.length := by
+    rw [htx]; simp [SplitRun.specTxs, SplitRun.transacts]
+  have hj : j < r.txs.length := by omega
+  obtain ⟨hbef, haft⟩ := hBA j seg hjc
+  have hbetween := hmap.betweenTransacts j (by rw [← toTxInputs_length, ← htxs]; exact hj.le)
+  have hin : r.txs[j] = toInputs seg.transact.tx := by
+    have := congrArg (·[j]?) htx
+    simp [SplitRun.specTxs, SplitRun.transacts, hjc, List.getElem?_eq_getElem hj] at this
+    exact this
+  have hsq : Spec.transact (toInputs seg.transact.tx) (toWorld d rent seg.transact.before)
+      (toWorld d rent seg.transact.after) := by
+    have h := r.step j hj
+    rw [hws j hj.le, huv j hj, hws (j + 1) hj, hin, haft, ← hbetween.2, hbef] at h
+    exact h
+  exact ⟨hsq.1, agrees_eq hsq.2⟩
 
 end
 end Connection

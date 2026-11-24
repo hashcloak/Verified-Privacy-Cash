@@ -6,8 +6,8 @@ working; not the report itself.
 ## How to interpret the results
 
 **Scope.** Soundness: whenever the code accepts a `transact` instruction, the spec's `transact`
-allows it, with exactly the spec's effects, and every code run is a spec run (`transact_connection`,
-`run_connection`). Completeness: whenever the spec allows a spec transaction, the code accepts its
+allows it, with exactly the spec's effects, and every code run is a spec run (`transact_sound`,
+`run_sound`). Completeness: whenever the spec allows a spec transaction, the code accepts its
 `transact` instruction, through Anchor, the handler and the runtime, and ends in the spec's world
 (`transact_complete_except_L1_A0`); every spec run is the spec run of a code run
 (`run_complete_except_L1_A0`), except at findings L1 and A0, the only wrong rejections. Every result
@@ -21,7 +21,7 @@ co-signs; for them the code run it builds is one the code model accepts but Sola
 produce. This weakens no claim (a larger set of spec runs only makes completeness say more, and
 soundness and the goals are unaffected), so the spec has no rule against it.
 
-**From steps to code runs.** `run_connection` shows every code run is a spec run, so the spec's
+**From steps to code runs.** `run_sound` shows every code run is a spec run, so the spec's
 invariants (no double spending, every note backed, only the owner spends, only the authorities
 change the config) hold for the code. Between spec transactions the spec allows what Solana allows:
 SOL sent to any account (the program's accounts, the pool and the nullifier accounts, only gain),
@@ -31,14 +31,25 @@ other accounts spent from, and admin changes signed by the right authority.
 account (one address per input slot); a nullifier is spent when its account exists in either
 slot. The signer pays each new account only what its address is missing to hold the rent, so
 pre-funded addresses and payments into nullifier accounts are ordinary balance changes.
-`transact_connection` excludes no Solana detail.
+`transact_sound` excludes no Solana detail.
 
-**The spec run is the code run, mapped.** `run_connection` concludes that a spec run exists that is
-the code run mapped (`toSpecRunData`): its worlds are the code run's own chain states, mapped by
-`toWorld`: the full world after `initialize`, the full worlds around each `transact` instruction,
-and each stretch between them, with its admin instructions and the signers of their Solana
-transactions. Being a spec run, it obeys the spec's rules on these mapped worlds, and it is unique. So `onlyAuthoritiesChangeConfig_code` (G5a) says of the code run's own admin instructions that
+**The spec run is the code run, mapped.** `run_sound` cuts the code run at its `transact`
+instructions and maps it field by field into a `Spec.Run` (`SplitRun.specTxs`,
+`SplitRun.specWorlds`, `SplitRun.specUpdatedValues`) and concludes that the result is
+a spec run: its start parameters are taken from the code run's `initialize` instruction, its
+spec transactions are the code run's `transact` instructions with the worlds around each
+(`toWorld` of the chain states), and its admin changes are the code run's admin instructions with
+the signers of their Solana transactions, in order. It also states 1a's claim at every
+`transact` instruction, from the world right before it to the world right after it, and checks
+every other step on its own (`SplitRun.others`), so every intermediate world is checked too. Being a spec run, it obeys the spec's rules on these mapped
+worlds, and the map fixes it. So `onlyAuthoritiesChangeConfig_code` (G5a) says of the code run's own admin
+instructions that
 each was signed by the initializer, and a missing signer check would make it false.
+
+**The theorems start right after `initialize`.** `initialize` is checked for its authorization,
+the config it sets and the state it creates, but not for how it changes balances: the spec's
+start (`initWorld`) is the world right after it, so who pays the rent of the accounts it
+creates is not compared. Only the admin can initialize, once, so no user funds are at risk.
 
 **Admins and withdrawals.** G3b shows that after any admin changes, a way to withdraw at least 2
 lamports exists, and at least half (rounded down) reaches the recipient; the rest is the fee, which
@@ -128,7 +139,7 @@ code accepts those `transact` instructions, so no difference is hidden.
 **The sender's data is unrestricted.** The connection theorems put almost no restriction on what a
 sender, possibly an attacker, sends in a `transact` instruction (`TransactTx`, `Mapping.lean`): the
 signers, the accounts, the proof's bytes and its seven public inputs, the amounts, the fee and the
-encrypted outputs. Soundness (`transact_connection`, `run_connection`) assumes only two things about
+encrypted outputs. Soundness (`transact_sound`, `run_sound`) assumes only two things about
 them:
 - no program-derived address signs (`TransactAssumptions.pdasDoNotSign`), a Solana fact;
 - the proof does not break the circuit (`TransactAssumptions.distinctNullifiers`: only the circuit keeps the two input

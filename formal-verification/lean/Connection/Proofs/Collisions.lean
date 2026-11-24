@@ -97,6 +97,50 @@ def StepFacts (d : Deployment) (tx : TxEnv) : Instruction → Prop
     TransactAssumptions d tx.toTxContext proof ∧ NewNullifierAddressesDiffer d proof
   | _ => True
 
+/-- A step decodes as a `transact` instruction exactly when its event is one. -/
+theorem asTransact?_eq_some_iff {step : RunStep} {t : TransactStep} :
+    step.asTransact? = some t ↔ ∃ txEnv a proof ext fee out1 out2 em,
+      step.event = .program txEnv (.transact a proof ext fee out1 out2) em ∧
+      t = ⟨step.before, transactTxOf txEnv a proof ext fee out1 out2, txEnv.minimumBalance, em,
+        step.after⟩ := by
+  rcases step with ⟨b, ev, af⟩
+  cases ev with
+  | env => simp [RunStep.asTransact?]
+  | program txEnv ix em =>
+    cases ix with
+    | transact a proof ext fee out1 out2 =>
+      simp only [RunStep.asTransact?, Option.some.injEq]
+      constructor
+      · rintro rfl; exact ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
+      · rintro ⟨_, _, _, _, _, _, _, _, he, rfl⟩
+        simp only [Event.program.injEq, Instruction.transact.injEq] at he
+        obtain ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩ := he
+        rfl
+    | _ => simp [RunStep.asTransact?]
+
+/-- `proofsIn`, by the events. -/
+theorem mem_proofsIn {steps : List RunStep} {proof : zkcash_core.transact.Proof} :
+    proof ∈ proofsIn steps ↔ ∃ step ∈ steps, ∃ txEnv a ext fee out1 out2 em,
+      step.event = .program txEnv (.transact a proof ext fee out1 out2) em := by
+  constructor
+  · rintro ⟨step, hs, t, hd, rfl⟩
+    obtain ⟨txEnv, a, proof, ext, fee, out1, out2, em, he, rfl⟩ := asTransact?_eq_some_iff.mp hd
+    exact ⟨step, hs, txEnv, a, ext, fee, out1, out2, em, he⟩
+  · rintro ⟨step, hs, txEnv, a, ext, fee, out1, out2, em, he⟩
+    exact ⟨step, hs, _, asTransact?_eq_some_iff.mpr ⟨_, _, _, _, _, _, _, _, he, rfl⟩, rfl⟩
+
+/-- `TransactAssumptionsInRun`, by the events. -/
+theorem transactAssumptionsInRun_iff {d : Deployment} {steps : List RunStep} :
+    TransactAssumptionsInRun d steps ↔ ∀ step ∈ steps, ∀ txEnv a proof ext fee out1 out2 em,
+      step.event = .program txEnv (.transact a proof ext fee out1 out2) em →
+        TransactAssumptions d txEnv.toTxContext proof := by
+  constructor
+  · intro h step hs txEnv a proof ext fee out1 out2 em he
+    exact h step hs _ (asTransact?_eq_some_iff.mpr ⟨_, _, _, _, _, _, _, _, he, rfl⟩)
+  · intro h step hs t hd
+    obtain ⟨txEnv, a, proof, ext, fee, out1, out2, em, he, rfl⟩ := asTransact?_eq_some_iff.mp hd
+    exact h step hs txEnv a proof ext fee out1 out2 em he
+
 /-- What a code run needs, distinct addresses included. -/
 structure RunFacts (d : Deployment) (events : List Event) : Prop where
   fixedAddressesDiffer : DistinctAddresses d.toAddresses
@@ -114,14 +158,15 @@ theorem RunFacts.of_assumptions {d : Deployment} {steps : List RunStep}
     obtain ⟨step, hs, he⟩ := mem_eventsOf.mp hm
     cases ix with
     | transact a proof ext fee out1 out2 =>
-      exact ⟨everyTxAssumptions step hs tx a proof ext fee out1 out2 em he,
-        newDiffer_of_noCollision
-          (show proof ∈ proofsIn steps from ⟨step, hs, tx, a, ext, fee, out1, out2, em, he⟩) h⟩
+      exact ⟨transactAssumptionsInRun_iff.mp everyTxAssumptions step hs tx a proof ext fee out1 out2
+          em he,
+        newDiffer_of_noCollision (mem_proofsIn.mpr ⟨step, hs, tx, a, ext, fee, out1, out2, em, he⟩) h⟩
     | _ => trivial
 
 /-- The facts give the assumptions (they only drop distinct addresses). -/
 theorem RunFacts.toAssumptions {d : Deployment} {steps : List RunStep}
     (h : RunFacts d (eventsOf steps)) : TransactAssumptionsInRun d steps := by
+  refine transactAssumptionsInRun_iff.mpr ?_
   intro step hs tx a _ ext fee out1 out2 em he
   exact (h.eachStep tx (.transact a _ ext fee out1 out2) em (mem_eventsOf.mpr ⟨step, hs, he⟩)).1
 
@@ -134,9 +179,10 @@ theorem noRunCollision {d : Deployment} {steps : List RunStep}
       Event.program tx (.transact a proof ext fee out1 out2) em ∈ eventsOf steps →
       TransactAddressesDistinct d proof) :
     ¬ AddressCollision d (proofsIn steps) := by
-  rintro (hc | ⟨proof, ⟨step, hs, tx, a, ext, fee, out1, out2, em, he⟩, hc⟩)
+  rintro (hc | ⟨proof, hp, hc⟩)
   · exact noCollision_of_distinct hf hc
-  · exact noCollision_of_distinct (h _ _ _ _ _ _ _ _ (mem_eventsOf.mpr ⟨step, hs, he⟩)) hc
+  · obtain ⟨step, hs, tx, a, ext, fee, out1, out2, em, he⟩ := mem_proofsIn.mp hp
+    exact noCollision_of_distinct (h _ _ _ _ _ _ _ _ (mem_eventsOf.mpr ⟨step, hs, he⟩)) hc
 
 /-- `SameRentInRun`, over the code run's events. -/
 theorem SameRentInRun.events {rent : Nat → U64} {steps : List RunStep}

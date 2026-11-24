@@ -1,4 +1,4 @@
-import Connection.ConnectionVocabulary
+import Connection.Proofs.RunData
 open Aeneas Aeneas.Std PrivacyCash.Model
 
 /-! # Definitions used only inside the proofs (not for review)
@@ -59,9 +59,6 @@ def toSlice (bs : Spec.Bytes) : Slice U8 :=
     of history, and a root index below 100. -/
 def TreeShape (t : zkcash_core.merkle_tree.MerkleTreeAccount) : Prop :=
   t.height.val = 26 ∧ t.root_history_size.val = 100 ∧ t.root_index.val < 100
-
-theorem toWorld_nullifierAddr (d : Deployment) (rent : Nat → U64) (s : State) :
-    (toWorld d rent s).state.nullifierAddr = nullifierAddrOf d := rfl
 
 /-! ## Decidability (so a proof can say the code returns `decide (…)`) -/
 
@@ -126,50 +123,12 @@ theorem eventsOf_append (l l' : List RunStep) : eventsOf (l ++ l') = eventsOf l 
   List.map_append ..
 
 theorem adminChanges_append (d : Deployment) (l l' : List RunStep) :
-    adminChanges d (l ++ l') = adminChanges d l ++ adminChanges d l' := by
-  simp [adminChanges, List.filterMap_append]
+    adminChangesOf d (l ++ l') = adminChangesOf d l ++ adminChangesOf d l' := by
+  simp [adminChangesOf, List.filterMap_append]
 
 theorem toTxInputs_append (l l' : List RunStep) :
     toTxInputs (l ++ l') = toTxInputs l ++ toTxInputs l' := by
   simp [toTxInputs, List.filterMap_append]
-
-/-! ## The data of a mapped code run -/
-
-section
-variable {d : CodeModel.Deployment} {rent : Nat → U64} {steps : List RunStep}
-  {sₙ : CodeModel.State} {p : SpecRunData}
-
-/-- What `toSpecRunData` returns, when it returns something. -/
-theorem toSpecRunData_some (h : toSpecRunData d rent steps sₙ = some p) :
-    ∃ before txEnv a em after,
-      steps.filter RunStep.isInitialize = [⟨before, .program txEnv (.initialize a) em, after⟩] ∧
-      p = { params := toInitParamsData d rent txEnv a after
-            txs := toTxInputs steps
-            ws := worldAfterTransacts d rent (startWorldOf d rent after) steps
-            updatedValues := fun j => ⟨(worldBeforeTransact d rent steps sₙ j).balances,
-              (worldBeforeTransact d rent steps sₙ j).state.config,
-              adminChangesBefore d steps j⟩ } := by
-  unfold toSpecRunData at h
-  split at h
-  · rename_i before txEnv a em after hf
-    exact ⟨before, txEnv, a, em, after, hf, (Option.some.inj h).symm⟩
-  · cases h
-
-theorem txs_of_toSpecRunData (h : toSpecRunData d rent steps sₙ = some p) :
-    p.txs = toTxInputs steps := by
-  obtain ⟨-, -, -, -, -, -, rfl⟩ := toSpecRunData_some h; rfl
-
-theorem updatedValues_of_toSpecRunData (h : toSpecRunData d rent steps sₙ = some p) (j : ℕ) :
-    p.updatedValues j = ⟨(worldBeforeTransact d rent steps sₙ j).balances,
-      (worldBeforeTransact d rent steps sₙ j).state.config, adminChangesBefore d steps j⟩ := by
-  obtain ⟨-, -, -, -, -, -, rfl⟩ := toSpecRunData_some h; rfl
-
-theorem pool_of_toSpecRunData (h : toSpecRunData d rent steps sₙ = some p) :
-    p.params.deployment.pool = toPubkey d.poolAddress ∧
-      p.params.deployment.rentExemptMin = (rent CodeModel.treeTokenAccountSpace).val := by
-  obtain ⟨-, -, -, -, -, -, rfl⟩ := toSpecRunData_some h; exact ⟨rfl, rfl⟩
-
-end
 
 /-! ## The deployment's part of the start parameters, field by field -/
 

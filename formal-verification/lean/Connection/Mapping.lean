@@ -32,7 +32,8 @@ namespace CodeModel
 export PrivacyCash.Model (AltBn128 AltBn128Contracts CommitmentData Crypto Deployment EnvStep Event
   Event.env Event.program Genesis Groth16Sound HoldsGlobalConfig HoldsTree HoldsTreeToken
   Initializable InitializeAccounts Instruction PdaCollision Pubkey Reachable Run State
-  TransactAccounts TxContext TxEnv arkFr bn254ScalarModulus bytesAt globalConfigSeeds
+  TransactAccounts TxContext TxEnv UpdateDepositLimitAccounts UpdateGlobalConfigAccounts arkFr
+  bn254ScalarModulus bytesAt globalConfigSeeds
   globalConfigSpace leBytes32 merkleTreeSeeds nullifier0Seeds nullifier1Seeds nullifierAccountSpace
   publicInputs step systemProgram treeAccountSpace treeTokenAccountSpace treeTokenSeeds zeroTree)
 export zkcash_core.merkle_tree (MerkleTreeAccount)
@@ -192,6 +193,13 @@ def toDeploymentData (d : CodeModel.Deployment) (rent : Nat → U64) : Deploymen
   -- maps `some val` to pub key, leaves `none` as is
   admin := d.adminPubkey.map toPubkey
 
+/-- `params.deploymentData`: the part of the spec's start parameters `params` that a deployment
+    fixes (`DeploymentData`): the accounts' addresses, their rents and the admin key. The
+    statements compare it with `toDeploymentData`. -/
+def _root_.Spec.InitParams.deploymentData (params : Spec.InitParams) : DeploymentData :=
+  ⟨params.pool, params.nullifierAddr, params.treeAccount, params.configAccount,
+    params.rentExemptMin, params.nullifierRent, params.treeRent, params.configRent, params.admin⟩
+
 /-! ## Worlds -/
 
 /-- `toTree t` (Code Model → spec): from the tree account `t`, creates a spec tree. The root
@@ -279,6 +287,14 @@ abbrev TransactTx.instruction (tx : TransactTx) : CodeModel.Instruction :=
 abbrev TransactTx.env (tx : TransactTx) (sysvarRent : Option (Nat → U64)) : CodeModel.TxEnv :=
   { tx.ctx with minimumBalance := sysvarRent }
 
+/-- `transactTxOf txEnv a proof ext fee out1 out2` (Code Model → `TransactTx`): the `transact`
+    instruction of a program event with environment `txEnv`, accounts `a` and instruction data
+    `proof ext fee out1 out2`, as the sender sent it. Every decoding of a `transact` event uses
+    it. -/
+abbrev transactTxOf (txEnv : CodeModel.TxEnv) (a : CodeModel.TransactAccounts)
+    (proof : CodeModel.Proof) (ext : I64) (fee : U64) (out1 out2 : Slice U8) : TransactTx :=
+  ⟨txEnv.toTxContext, a, ⟨proof, ext, fee, out1, out2⟩⟩
+
 /-- `toInputs tx` (Code Model → spec): from a `transact` instruction as sent, creates a spec
     transaction. `toF` reduces mod p, which never applies on an accepted `transact` instruction:
     the verifier rejects public inputs `≥ p` (`verifyProof_canonical`). -/
@@ -337,162 +353,179 @@ structure RunStep where
   /-- The chain state just after the event. -/
   after : CodeModel.State
 
-/-- `step.isInitialize`: the step's event is an `initialize` instruction. -/
-def RunStep.isInitialize (step : RunStep) : Bool :=
+/-! ## Each step of a code run, mapped into the spec
+
+Every step of a code run maps to a `MappedStep` (`toMappedStep`): the spec worlds right before and
+right after it (`toWorld`), and the kind of step the spec sees (`toMappedStepKind`). No step is
+dropped: an outside action maps to `outside`. -/
+
+/-- `MappedStepKind`: the kind of step the spec sees, for a step of a code run. A connection
+    type, like `MappedStep`. -/
+inductive MappedStepKind where
+  /-- `initialize`: the pool is set up by `initializer`, in a Solana transaction signed by
+      `signers`. -/
+  | initialize (initializer : Spec.Pubkey) (signers : List Spec.Pubkey)
+  /-- A spec transaction. -/
+  | tx (inputs : Spec.TxInputs)
+  /-- An admin change. -/
+  | admin (change : Spec.AdminChange)
+  /-- An outside action: anything that happens outside the program. -/
+  | outside
+
+/-- `MappedStep`: a step of a code run, mapped into the spec: the spec worlds right before and
+    right after it, and its kind. A connection type: the spec has no type for single steps (its
+    runs are `Spec.Run`). -/
+structure MappedStep where
+  before : Spec.World
+  kind : MappedStepKind
+  after : Spec.World
+
+/-- `toMappedStepKind d step` (Code Model → `MappedStepKind`): maps the event of `step` to the
+    kind of step the spec sees. -/
+def toMappedStepKind (d : CodeModel.Deployment) (step : RunStep) : MappedStepKind :=
   match step.event with
-  | .program _ (.initialize _) _ => true
-  | _ => false
-
-/-- `step.isTransact`: the step's event is a `transact` instruction. -/
-def RunStep.isTransact (step : RunStep) : Bool :=
-  match step.event with
-  | .program _ (.transact ..) _ => true
-  | _ => false
-
-/-- `stepsBetweenTransacts steps`: splits `steps` at its `transact` instructions: lists the steps
-    before the first `transact` instruction, those between each two, and those after the last.
-    Entry `j` holds the steps right before `transact` instruction `j` (and the last entry those
-    after the last one); the `transact` steps themselves are in none. -/
-def stepsBetweenTransacts : List RunStep → List (List RunStep)
-  | [] => [[]]
-  | step :: rest =>
-    if step.isTransact then [] :: stepsBetweenTransacts rest
-    else match stepsBetweenTransacts rest with
-      | first :: others => (step :: first) :: others
-      | [] => [[step]]
-
-/-! ## A code run, mapped into the spec
-
-A code run maps to a spec run (`toSpecRunData`): `initialize` to its start parameters
-(`toInitParamsData`), the `transact` instructions to its spec transactions (`toTxInputs`), and the
-admin instructions to its admin changes (`adminChanges`). Every world of the spec run is
-`toWorld` of a chain state of the code run. The start world is the chain state right after `initialize`, with the three
-accounts `initialize` creates at their rent, as the spec's `initWorld` has it. -/
-
-/-- `InitParamsData`: the data of the spec's start parameters (`Spec.InitParams`), without the
-    spec's rules for them and without the balances, which the spec run's world 0 holds. -/
-structure InitParamsData where
-  deployment : DeploymentData
-  cfg : Spec.config
-  initializer : Spec.Pubkey
-  signers : List Spec.Pubkey
-
-/-- `toInitParamsData d rent txEnv a after` (Code Model → spec): maps an `initialize`
-    instruction (accounts `a`, in the Solana transaction's environment `txEnv`), with `after` the
-    chain state right after it, to the spec's start parameters:
-    - the deployment data is the deployment's (`toDeploymentData`);
-    - the config is the one in the config account right after `initialize` (`toWorld after`):
-      `initialize` writes the config.
-    - the initializer is the authority `initialize` named, and the signers are those of its
-      Solana transaction.
-    The balances are not part of it: the spec run's world 0 (`startWorldOf`) holds them. -/
-def toInitParamsData (d : CodeModel.Deployment) (rent : Nat → U64) (txEnv : CodeModel.TxEnv)
-    (a : CodeModel.InitializeAccounts) (after : CodeModel.State) : InitParamsData where
-  deployment := toDeploymentData d rent
-  cfg := (toWorld d rent after).state.config
-  initializer := toPubkey a.authority
-  signers := txEnv.signers.map toPubkey
-
-/-- `toTxInputs steps` (Code Model → spec): maps the `transact` instructions among `steps` to
-    spec transactions (`toInputs`), in order. Every other kind of step returns none -/
-def toTxInputs (steps : List RunStep) : List Spec.TxInputs :=
-  steps.filterMap fun step =>
-    match step.event with
-    -- `transact`: its spec transaction.
-    | .program txEnv (.transact a proof ext fee out1 out2) _ =>
-      some (toInputs ⟨txEnv.toTxContext, a, ⟨proof, ext, fee, out1, out2⟩⟩)
-    -- other
-    | _ => none
-
-/-- `adminChanges d steps` (Code Model → spec): maps the admin instructions among `steps` to
-    spec admin changes, in order. Every other kind of step returns none -/
-def adminChanges (d : CodeModel.Deployment) (steps : List RunStep) : List Spec.AdminChange :=
-  steps.filterMap fun step =>
-    match step.event with
-    -- `update_deposit_limit`: an admin change that sets the deposit limit.
-    | .program txEnv (.updateDepositLimit _ newLimit) _ =>
-        some ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩
-    -- `update_global_config`: an admin change that sets the fee settings; a setting it omits
-    -- keeps its value in the chain state before it.
-    | .program txEnv (.updateGlobalConfig _ dep wd margin) _ =>
+  -- `initialize`: the authority it names, and the signers of its Solana transaction.
+  | .program txEnv (.initialize a) _ =>
+      .initialize (toPubkey a.authority) (txEnv.signers.map toPubkey)
+  -- `transact`: its spec transaction.
+  | .program txEnv (.transact a proof ext fee out1 out2) _ =>
+      .tx (toInputs (transactTxOf txEnv a proof ext fee out1 out2))
+  -- `update_deposit_limit`: an admin change that sets the deposit limit, signed by the signers
+  -- of its Solana transaction.
+  | .program txEnv (.updateDepositLimit _ newLimit) _ =>
+      .admin ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩
+  -- `update_global_config`: an admin change that sets the fee settings, signed by the signers of
+  -- its Solana transaction; a setting it omits keeps its value in the chain state before it.
+  -- Reading that value from the chain state is safe: `MappedStep.Allowed` checks the world right
+  -- after the step, so code that changed an omitted setting would fail there.
+  | .program txEnv (.updateGlobalConfig _ dep wd margin) _ =>
       let c := step.before.configAccount d.configAddress
-      some ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
+      .admin ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
         (wd.getD c.withdrawal_fee_rate).val (margin.getD c.fee_error_margin).val⟩
-    -- other
+  -- An outside action.
+  | .env => .outside
+
+/-- `toMappedStep d rent step` (Code Model → `MappedStep`): maps `step` to its spec worlds right
+    before and right after it (`toWorld`), and its kind (`toMappedStepKind`). -/
+def toMappedStep (d : CodeModel.Deployment) (rent : Nat → U64) (step : RunStep) : MappedStep :=
+  ⟨toWorld d rent step.before, toMappedStepKind d step, toWorld d rent step.after⟩
+
+/-! ## A code run cut at its `transact` instructions, mapped into a spec run
+
+The steps after `initialize` are cut at the `transact` instructions (`splitAtTransacts`, a
+`SplitRun`) and mapped into the fields of a `Spec.Run` from `initWorld params`, one map per field.
+The maps check nothing: `run_sound` claims that the result is a spec run.
+- World 0 is `initWorld params`, not the world right after `initialize`: SOL already at the three
+  addresses `initialize` creates counts as a change before the first spec transaction.
+- The maps drop the single steps between two `transact` instructions and the worlds between them
+  (`run_sound` checks each such step on its own), the steps after the last `transact`
+  instruction, and the emitted logs. -/
+
+/-- `TransactStep`: a `transact` instruction of a code run, decoded: the instruction as sent (as
+    1a takes it), and the chain states right before and right after it. -/
+structure TransactStep where
+  /-- The chain state right before it. -/
+  before : CodeModel.State
+  /-- The instruction as sent: signers, accounts, data (as 1a takes it). -/
+  tx : TransactTx
+  /-- The `Rent` sysvar the runtime gave it. No statement reads it; it is kept so that the step
+      can be rebuilt (`toRunStep`). -/
+  sysvarRent : Option (Nat → U64)
+  /-- The logs it emitted. -/
+  emitted : List CodeModel.CommitmentData
+  /-- The chain state right after it. -/
+  after : CodeModel.State
+
+/-- `t.toRunStep`: the step of the code run that `t` was decoded from. -/
+def TransactStep.toRunStep (t : TransactStep) : RunStep :=
+  ⟨t.before, .program (t.tx.env t.sysvarRent) t.tx.instruction t.emitted, t.after⟩
+
+/-- `step.asTransact?`: `step` decoded as a `transact` instruction (`TransactStep`), if it is
+    one. -/
+def RunStep.asTransact? (step : RunStep) : Option TransactStep :=
+  match step.event with
+  | .program txEnv (.transact a proof ext fee out1 out2) emitted =>
+      some ⟨step.before, transactTxOf txEnv a proof ext fee out1 out2, txEnv.minimumBalance,
+        emitted, step.after⟩
+  | _ => none
+
+/-- `TransactSegment`: one `transact` instruction of a code run, with the steps since the previous
+    one. -/
+structure TransactSegment where
+  /-- The steps since the previous `transact` instruction: admin instructions and outside
+      actions. -/
+  between : List RunStep
+  /-- The `transact` instruction that ends the segment. -/
+  transact : TransactStep
+
+/-- `SplitRun`: a code run cut at its `transact` instructions. -/
+structure SplitRun where
+  /-- One segment for each `transact` instruction, in order (`TransactSegment`). -/
+  segments : List TransactSegment
+  /-- The steps after the last `transact` instruction; every step if there is none. -/
+  trailing : List RunStep
+
+/-- `split.join`: the pieces of `split` put back together, in order: each segment's steps, then
+    its `transact` instruction, and at the end the trailing steps. -/
+def SplitRun.join (split : SplitRun) : List RunStep :=
+  split.segments.flatMap (fun seg => seg.between ++ [seg.transact.toRunStep]) ++ split.trailing
+
+/-- `split.transacts`: the `transact` instructions of `split`, in order. -/
+def SplitRun.transacts (split : SplitRun) : List TransactStep :=
+  split.segments.map (·.transact)
+
+/-- `split.others`: the steps of `split` that are not its `transact` instructions: every
+    segment's steps before its `transact` instruction, then the trailing steps. -/
+def SplitRun.others (split : SplitRun) : List RunStep :=
+  split.segments.flatMap (·.between) ++ split.trailing
+
+/-- `splitAtTransacts steps`: cuts `steps` at its `transact` instructions.
+    `splitAtTransacts_correct` and `splitAtTransacts_unique` (`ConnectionTheorems.lean`) say what
+    it returns, so its recursion need not be read. -/
+def splitAtTransacts : List RunStep → SplitRun
+  | [] => ⟨[], []⟩
+  | step :: rest =>
+    match step.asTransact?, splitAtTransacts rest with
+    -- a `transact` instruction ends a new segment, with no steps before it yet
+    | some t, ⟨segments, trailing⟩ => ⟨⟨[], t⟩ :: segments, trailing⟩
+    -- any other step goes into the segment of the first `transact` instruction after it
+    | none, ⟨seg :: segments, trailing⟩ =>
+        ⟨⟨step :: seg.between, seg.transact⟩ :: segments, trailing⟩
+    -- if no `transact` instruction follows, the step is trailing
+    | none, ⟨[], trailing⟩ => ⟨[], step :: trailing⟩
+
+/-- `adminChangesOf d steps` (Code Model → spec): the admin changes among `steps`, in order. -/
+def adminChangesOf (d : CodeModel.Deployment) (steps : List RunStep) : List Spec.AdminChange :=
+  steps.filterMap fun step =>
+    match toMappedStepKind d step with
+    | .admin change => some change
     | _ => none
 
-/-- `adminChangesBefore d steps j` (Code Model → spec): lists the admin changes between
-    `transact` instruction `j - 1` and `j` (or after the last one). -/
-def adminChangesBefore (d : CodeModel.Deployment) (steps : List RunStep) (j : ℕ) :
-    List Spec.AdminChange :=
-  adminChanges d ((stepsBetweenTransacts steps)[j]?.getD [])
+/-- `split.specTxs` (Code Model → spec): the spec run's spec transactions: the `transact`
+    instructions of `split`, mapped as 1a maps them (`toInputs`). -/
+def SplitRun.specTxs (split : SplitRun) : List Spec.TxInputs :=
+  split.transacts.map (toInputs ·.tx)
 
-/-- `startWorldOf d rent after` (Code Model → spec): the spec run's start world, from the chain
-    state `after` right after `initialize`: `toWorld after`, with the tree's, the config's and the
-    pool's accounts at their rent, in the order of the spec's `initWorld`. SOL sent to these
-    addresses before `initialize` is above their rent; the spec counts it as a change before the
-    first spec transaction. -/
-def startWorldOf (d : CodeModel.Deployment) (rent : Nat → U64) (after : CodeModel.State) :
-    Spec.World :=
-  let dep := toDeploymentData d rent
-  let w := toWorld d rent after
-  let atRent := Function.update (Function.update (Function.update w.balances
-    dep.treeAccount dep.treeRent) dep.configAccount dep.configRent) dep.pool dep.rentExemptMin
-  { w with balances := atRent }
+/-- `split.specWorlds d rent params j` (Code Model → spec): the spec run's world `j`: world 0 is
+    `initWorld params`; world `j + 1` is the world right after the `j`-th `transact` instruction
+    of `split`, mapped as 1a maps it (`toWorld`). Past the last one it stays the last. -/
+def SplitRun.specWorlds [Spec.PoseidonHashes] (split : SplitRun) (d : CodeModel.Deployment)
+    (rent : Nat → U64) (params : Spec.InitParams) (j : ℕ) : Spec.World :=
+  let worlds := Spec.initWorld params :: split.transacts.map (toWorld d rent ·.after)
+  worlds[j]?.getD (worlds.getLast (List.cons_ne_nil _ _))
 
-
-/-- `worldAfterTransacts d rent w₀ steps j` (Code Model → spec): the spec run's world `j`, after
-    `j` `transact` instructions. World 0 is the start world `w₀`; world `j + 1` is `toWorld` of
-    the chain state right after the code run's `j`-th `transact` instruction. -/
-def worldAfterTransacts (d : CodeModel.Deployment) (rent : Nat → U64) (w₀ : Spec.World)
-    (steps : List RunStep) : ℕ → Spec.World
-  | 0 => w₀
-  | j + 1 =>
-    match (steps.filter RunStep.isTransact)[j]? with
-    | some step => toWorld d rent step.after
-    | none => w₀
-
-/-- `worldBeforeTransact d rent steps sₙ j` (Code Model → spec): the world right before the code
-    run's `j`-th `transact` instruction: `toWorld` of the chain state just before it, or of the
-    last chain state `sₙ` when `j` is past the last `transact` instruction. -/
-def worldBeforeTransact (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep)
-    (sₙ : CodeModel.State) (j : ℕ) : Spec.World :=
-  match (steps.filter RunStep.isTransact)[j]? with
-  | some step => toWorld d rent step.before
-  | none => toWorld d rent sₙ
-
-/-- `SpecRunData`: the data of a spec run (`Spec.Run`), without the spec's rules for it: its
-    start parameters, its spec transactions, its worlds, and its changes between spec
-    transactions. -/
-structure SpecRunData where
-  params : InitParamsData
-  txs : List Spec.TxInputs
-  ws : ℕ → Spec.World
-  updatedValues : ℕ → Spec.UpdatedValuesBetweenTransacts
-
-/-- `toSpecRunData d rent steps sₙ` (Code Model → spec): maps the code run `steps`, ending in
-    `sₙ`, to the data of a spec run. If the code run does not have exactly one `initialize`
-    instruction, it returns `none`.
-
-    From the code run's steps, it keeps the spec transactions (`toTxInputs`) and the admin
-    changes (`adminChanges`): all the spec knows of them. The other steps (outside actions)
-    are not dropped unchecked: the spec run's worlds are the chain states of the code run, and
-    `ChainChangesAllowed` (`ConnectionVocabulary.lean`) compares the chain states between
-    spec transactions with them, so nothing the spec does not allow can happen there. -/
-def toSpecRunData (d : CodeModel.Deployment) (rent : Nat → U64) (steps : List RunStep)
-    (sₙ : CodeModel.State) : Option SpecRunData :=
-  match steps.filter RunStep.isInitialize with
-  -- Exactly one `initialize` instruction: the spec run starts right after it.
-  | [⟨_, .program txEnv (.initialize a) _, after⟩] =>
-    some { params := toInitParamsData d rent txEnv a after
-          -- filter out the `transaction` steps and map them to the Spec equivalent
-           txs := toTxInputs steps
-           ws := worldAfterTransacts d rent (startWorldOf d rent after) steps
-           updatedValues := fun j =>
-             let w := worldBeforeTransact d rent steps sₙ j
-             ⟨w.balances, w.state.config, adminChangesBefore d steps j⟩ }
-  -- No or several `initialize` instructions: not a valid spec run.
-  | _ => none
+/-- `split.specUpdatedValues d rent params j` (Code Model → spec): what changed between the spec
+    run's world `j` and its spec transaction `j`: the balances and the config right before the
+    `j`-th `transact` instruction of `split`, mapped (`toWorld`), and the admin changes in its
+    segment. Past the last one nothing changes. -/
+def SplitRun.specUpdatedValues [Spec.PoseidonHashes] (split : SplitRun)
+    (d : CodeModel.Deployment) (rent : Nat → U64) (params : Spec.InitParams) (j : ℕ) :
+    Spec.UpdatedValuesBetweenTransacts :=
+  match split.segments[j]? with
+  | some seg => ⟨(toWorld d rent seg.transact.before).balances,
+      (toWorld d rent seg.transact.before).state.config, adminChangesOf d seg.between⟩
+  | none => ⟨(split.specWorlds d rent params j).balances,
+      (split.specWorlds d rent params j).state.config, []⟩
 
 /-! ## The verifier: the spec instantiated by the syscalls and the program's key
 
@@ -551,7 +584,8 @@ abbrev SpecRun (C : CodeModel.AltBn128Contracts s G1 G2 GT) [Spec.PoseidonHashes
   withSyscallSpec C in
   Spec.Run (Spec.initWorld params)
 
-/-- `specRun.txs`: the spec transactions of `specRun`, in order. -/
+/-- `specRun.txs`: the spec transactions of `specRun`, in order. Needed where no
+    `withSyscallSpec` sets the spec instances (`Hypotheses.lean`). -/
 abbrev SpecRun.txs {C : CodeModel.AltBn128Contracts s G1 G2 GT}
     [Spec.PoseidonHashes] [Spec.Sha] {params : Spec.InitParams} (specRun : SpecRun C params) :
     List Spec.TxInputs :=

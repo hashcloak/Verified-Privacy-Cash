@@ -9,7 +9,7 @@ REVIEW SURFACE, read after `ConnectionTheorems.lean`. Every proof here is one li
 
 A sanity check, not a new result: each goal is a property of the spec (`Spec/Statements.lean`,
 `Spec.Goals`), stated here of the code and proved from the connection theorems
-(`run_connection`, `transact_connection`, and for G3 `transact_complete_except_L1_A0`).
+(`run_sound`, `transact_sound`, and for G3 `transact_complete_except_L1_A0`).
 
 ## Contents
 
@@ -30,9 +30,10 @@ namespace Connection
 
 ### G1 and G5: goals about histories
 
-For a code run from genesis to `s` that initialized the program, under the hypotheses of
-`run_connection`: the code run's mapped spec run (`toSpecRunData`) satisfies the goal, for any
-witnesses of its proofs where the goal needs them. -/
+For a code run from genesis to `sₙ` that initialized the program, under the hypotheses of
+`run_sound`: the code run's spec run (`IsSpecRunOf`) satisfies the goal, for any witnesses of its
+proofs where the goal needs them. A spec run ends at its last spec transaction
+(`Spec.Run.final`): steps after it are checked by `run_sound`, not by these goals. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
@@ -44,7 +45,7 @@ variable {d : CodeModel.Deployment} {rent : Nat → U64} {s₀ sₙ : CodeModel.
                                                            -- [assumption] the syscall contracts
   (laws : PairingLaws C.e)                                 -- [assumption] the pairing laws
   (hashes : HashesAgree d)                                 -- [assumption] the hashes are the spec's
-  (everyTxAssumptions : TransactAssumptionsInRun d steps)  -- [assumption] as in `run_connection`
+  (everyTxAssumptions : TransactAssumptionsInRun d steps)  -- [assumption] as in `run_sound`
   (sameRent : SameRentInRun rent steps)                    -- [assumption] same rent as the spec
   (genesis : CodeModel.Genesis d.programId s₀)             -- [premise] a code run from genesis
   (codeRun : CodeRun d s₀ steps sₙ)                        --   ...through `steps` to `sₙ`
@@ -58,7 +59,7 @@ include notSystem C laws hashes everyTxAssumptions sameRent genesis codeRun hi
 theorem spendsAreGenuine_code :
     withSyscallSpec C in
     (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      specRun.IsSpecRunOf d rent steps ∧
       ∀ wit, specRun.WitnessesFor wit → Spec.Goals.SpendsAreGenuine specRun wit)
       ∨ AddressCollision d (proofsIn steps) :=
   or_collision fun hc => spends_are_genuine_pf genesis codeRun notSystem C laws hashes
@@ -68,7 +69,7 @@ theorem spendsAreGenuine_code :
 theorem noDoubleSpend_code :
     withSyscallSpec C in
     (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      specRun.IsSpecRunOf d rent steps ∧
       ∀ wit, specRun.WitnessesFor wit → Spec.Goals.NoDoubleSpend specRun wit)
       ∨ AddressCollision d (proofsIn steps) :=
   or_collision fun hc => no_double_spend_pf genesis codeRun notSystem C laws hashes
@@ -79,7 +80,7 @@ theorem noDoubleSpend_code :
 theorem poolBacksNotes_code :
     withSyscallSpec C in
     (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      specRun.IsSpecRunOf d rent steps ∧
       ∀ wit, specRun.WitnessesFor wit → Spec.Goals.PoolBacksNotes params specRun wit)
       ∨ AddressCollision d (proofsIn steps) :=
   or_collision fun hc => pool_backs_notes_pf genesis codeRun notSystem C laws hashes
@@ -90,7 +91,7 @@ theorem poolBacksNotes_code :
 theorem onlyOwnerSpends_code :
     withSyscallSpec C in
     (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      specRun.IsSpecRunOf d rent steps ∧
       ∀ wit, specRun.WitnessesFor wit → Spec.Goals.OnlyOwnerSpends specRun wit)
       ∨ AddressCollision d (proofsIn steps) :=
   or_collision fun hc => only_owner_spends_pf genesis codeRun notSystem C laws hashes
@@ -104,7 +105,7 @@ theorem onlyOwnerSpends_code :
 theorem onlyAuthoritiesChangeConfig_code :
     withSyscallSpec C in
     (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      specRun.IsSpecRunOf d rent steps ∧
       Spec.Goals.OnlyAuthoritiesChangeConfig params specRun)
       ∨ AddressCollision d (proofsIn steps) :=
   or_collision fun hc => only_authorities_change_config_pf genesis codeRun notSystem C laws hashes
@@ -115,7 +116,7 @@ theorem onlyAuthoritiesChangeConfig_code :
 theorem adminPowersLimited_code :
     withSyscallSpec C in
     (∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-      toSpecRunData d rent steps sₙ = some specRun.data ∧
+      specRun.IsSpecRunOf d rent steps ∧
       Spec.Goals.AdminPowersLimited params specRun)
       ∨ AddressCollision d (proofsIn steps) :=
   or_collision fun hc => admin_powers_limited_pf genesis codeRun notSystem C laws hashes
@@ -126,7 +127,7 @@ end
 /-! ### G2 and G4: goals about one spec transaction
 
 For a `transact` instruction that `step` accepts after a code run from genesis, under the hypotheses
-of `transact_connection`, between the mapped worlds before and after. -/
+of `transact_sound`, between the mapped worlds before and after. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
@@ -139,7 +140,7 @@ variable {d : CodeModel.Deployment} {rent : Nat → U64} {s s' : CodeModel.State
   (laws : PairingLaws C.e)                                 -- [assumption] the pairing laws
   (hashes : HashesAgree d)                                 -- [assumption] the hashes are the spec's
   (txAssumptions : TransactAssumptions d tx.ctx tx.args.proof)
-                                                           -- [assumption] as in `transact_connection`
+                                                           -- [assumption] as in `transact_sound`
   (sameRent : SameRent rent sysvarRent)                    -- [assumption] same rent as the spec
   (reachable : CodeModel.Reachable d s)                    -- [premise] a code run from genesis reached `s`
   (hstep : CodeModel.Run d s [.program (tx.env sysvarRent) tx.instruction events] s')
@@ -201,7 +202,7 @@ submits it.
   (writable flags, rent exemption, compute and size limits; `core-model/README.md`).
 
 `specRun`: any spec run ending at the code's world, the code run's mapped spec run
-(`toSpecRunData`) among them. -/
+(`run_sound`) among them. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
@@ -282,7 +283,7 @@ end
 /-! ## 2. Non-vacuity
 
 The goals about histories and G2a, G4a, G4b are covered by `connection_nonvacuous` and
-`transact_connection_nonvacuous` (`NonVacuityStatements.lean`). Here, in the same deliberately
+`transact_sound_nonvacuous` (`NonVacuityStatements.lean`). Here, in the same deliberately
 insecure example deployment:
 - **`admin_change_nonvacuous`:** `initialize`, `update_deposit_limit`, then a deposit; every run
   records the admin change, so G5a and G5b are not vacuous on one.
@@ -298,17 +299,17 @@ attribute [local instance] Toy.toyPoseidon Toy.toySpecSha Toy.toySpecGroups Toy.
 
 /-- **G5a and G5b for the code are not vacuous on an admin change**: the code run `initialize`,
     `update_deposit_limit` signed by the authority, then a deposit of 2 lamports, meets every
-    hypothesis of `run_connection`, and its mapped spec run (`toSpecRunData`) records an admin
-    change. -/
+    hypothesis of `run_sound`, and its spec run (`IsSpecRunOf`) records an admin change. -/
 theorem admin_change_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      -- every hypothesis of `run_connection`, for the example deployment, and no address
+      -- every hypothesis of `run_sound`, for the example deployment, and no address
       -- collision
-      RunConnectionHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
+      RunSoundHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
       -- the program is initialized
       ∧ Initialized Toy.toyD sₙ
       -- its mapped spec run records an admin change
-      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)), toSpecRunData Toy.toyD Toy.toyRent steps sₙ = some specRun.data →
+      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
+          specRun.IsSpecRunOf Toy.toyD Toy.toyRent steps →
           specRun.adminChangesUpTo specRun.txs.length ≠ [] :=
   Toy.examples_admin_change_nonvacuous
 

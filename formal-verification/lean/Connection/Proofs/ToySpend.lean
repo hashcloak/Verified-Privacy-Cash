@@ -7,10 +7,10 @@ open Aeneas Aeneas.Std Result PrivacyCash.Model
 The example code run of `Connection/Proofs/ToyRun.lean` (genesis, `initialize`, a deposit of 2
 lamports), followed by a withdrawal that spends the note the deposit created: 1 lamport with a fee
 of 1, or 2 lamports with no fee (`ToySplit`).
-Every hypothesis of `run_connection` holds for the three-step code run, and every spec run of
+Every hypothesis of `run_sound` holds for the three-step code run, and every spec run of
 it has circuit witnesses in which the withdrawal's first input is the deposit's note, with a
 non-zero amount (`toy_spend_nonvacuous`). The deposit and the withdrawal each satisfy every
-hypothesis of `transact_connection` (`toy_transact_nonvacuous`).
+hypothesis of `transact_sound` (`toy_transact_nonvacuous`).
 
 The code never computes `H1`, `H3`, `H4` (only the circuit does), so the toy chooses them
 (`toyPoseidon`: `H1` the identity, `H3`, `H4` sums) such that witnesses exist for the
@@ -402,7 +402,7 @@ theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount)
 /-! ## The whole example code run -/
 
 /-- The three steps (`initialize`, the deposit, the withdrawal, with either split) are accepted, and the withdrawal
-    satisfies every hypothesis of `transact_connection` that is not about the code run. -/
+    satisfies every hypothesis of `transact_sound` that is not about the code run. -/
 theorem toy_spend_run {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
     ∃ (s₁ s₂ s₃ : State) (e₂ e₃ : List CommitmentData),
       step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s₁, []) ∧
@@ -474,7 +474,7 @@ theorem toy_collisionFree_spend : TransactAddressesDistinct toyD spendProof := b
 
 /-! ## Non-vacuity, with a real spend -/
 
-/-- `transact_connection`'s hypotheses hold together in one toy deployment, for an accepted
+/-- `transact_sound`'s hypotheses hold together in one toy deployment, for an accepted
     deposit and for an accepted withdrawal (a transaction that pays out of the pool). -/
 theorem toy_transact_nonvacuous :
     ∃ (d : Deployment) (rent : Nat → U64)
@@ -516,21 +516,20 @@ theorem toy_noCollision (steps : List RunStep)
     · exact toy_collisionFree_dep
     · exact toy_collisionFree_spend
 
-/-- **The hypotheses of `run_connection` and of the goals about runs hold together, with a real
+/-- **The hypotheses of `run_sound` and of the goals about runs hold together, with a real
     spend.** The code run `initialize`, deposit, withdrawal satisfies every hypothesis of
-    `run_connection`, initializes the pool, and has two transactions. `wit` are circuit
-    witnesses for both (so for its mapped spec run, whose transactions are `toTxInputs events` by
-    `toSpecRunData`), and in them the withdrawal (transaction 1) spends a non-zero note:
+    `run_sound`, initializes the pool, and has two transactions. `wit` are circuit
+    witnesses for both (so for its spec run, whose transactions are `toTxInputs steps`,
+    `IsSpecRunOf.txs_eq`), and in them the withdrawal (transaction 1) spends a non-zero note:
     the one at leaf 0, which the deposit created. -/
 theorem toy_spend_nonvacuous :
-    ∃ (d : Deployment) (s₀ s : State) (steps : List RunStep)
-      (C : AltBn128Contracts d.crypto.altBn128 Unit Unit Unit),
-      PairingLaws C.e ∧ Genesis d.programId s₀ ∧ CodeRun d s₀ steps s ∧
-      ProgramNotSystem d ∧
-      HashesAgree d ∧
-      TransactAssumptionsInRun d steps ∧
-      ¬ AddressCollision d (proofsIn steps) ∧
-      SameRentInRun toyRent steps ∧ Initialized d s ∧
+    ∃ (s₀ s : State) (steps : List RunStep),
+      PairingLaws toyC.e ∧ Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧
+      ProgramNotSystem toyD ∧
+      HashesAgree toyD ∧
+      TransactAssumptionsInRun toyD steps ∧
+      ¬ AddressCollision toyD (proofsIn steps) ∧
+      SameRentInRun toyRent steps ∧ Initialized toyD s ∧
       (toTxInputs steps).length = 2 ∧
       ∃ wit : ℕ → Spec.Witness,
         (∀ j (h : j < (toTxInputs steps).length), Spec.RelationS (toTxInputs steps)[j].pubInputs (wit j)) ∧
@@ -548,7 +547,7 @@ theorem toy_spend_nonvacuous :
       [toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩,
         toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, wdExt, 1#u64, emptySlice, emptySlice⟩⟩] := by
     rfl
-  refine ⟨toyD, toyS0, s₃, _, toyC, toyLaws, toyGenesis, .program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.program h3 toyTx_rentPositive (.nil _))),
+  refine ⟨toyS0, s₃, _, toyLaws, toyGenesis, .program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.program h3 toyTx_rentPositive (.nil _))),
     toyProgramNotSystem, toyHashesAgree, RunFacts.toAssumptions ⟨toy_fixed_addresses, ?_⟩,
     toy_noCollision _ (by
       intro tx a proof ext fee out1 out2 em hm

@@ -22,39 +22,40 @@ theorem accepts_of_run_single {d : Deployment} {s s' : State} {txEnv : TxEnv}
   cases h with
   | program hstep hpos _ => exact ⟨⟨_, _, hstep⟩, hpos⟩
 
-/-- With the spec's rent, a positive sysvar rent makes the spec's rent positive. -/
-theorem rentIsPositive_of_sameRent {rent : Nat → U64} {txEnv : TxEnv}
-    (hpos : txEnv.RentPositive) (same : SameRent rent txEnv.minimumBalance) :
-    RentIsPositive rent :=
-  hpos rent same
-
 section
 attribute [local instance] toyPoseidon toySpecSha
 
+attribute [local instance] toySpecGroups toySpecG1Group toySpecG1Module toySpecGTGroup toySpecPairing
+  toySpecDeployment in
 theorem examples_connection_nonvacuous :
-    ∃ (d : CodeModel.Deployment) (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit)
-      (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      RunConnectionHypotheses d toyRent C s₀ steps sₙ
-      ∧ Initialized d sₙ ∧ (toTxInputs steps).length = 2
-      ∧ ∃ wit : ℕ → Spec.Witness,
-        (∀ j (h : j < (toTxInputs steps).length),
-          Spec.RelationS (toTxInputs steps)[j].pubInputs (wit j))
-        ∧ (wit 1).inAmt 0 ≠ 0 ∧ Spec.openedPos wit 1 0 = 0
-        ∧ (wit 1).inNote 0 = Spec.leafNote wit 0 := by
-  obtain ⟨d, s₀, sₙ, steps, C, laws, gen, run, ns, hashes, ta, nc, sr, rest⟩ :=
+    ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
+      RunSoundHypotheses toyD toyRent toyC s₀ steps sₙ
+      ∧ Initialized toyD sₙ
+      ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
+          specRun.IsSpecRunOf toyD toyRent steps → specRun.txs.length = 2
+          ∧ ∃ wit : ℕ → Spec.Witness,
+            (∀ j (h : j < specRun.txs.length), Spec.RelationS specRun.txs[j].pubInputs (wit j))
+            ∧ (wit 1).inAmt 0 ≠ 0 ∧ Spec.openedPos wit 1 0 = 0
+            ∧ (wit 1).inNote 0 = Spec.leafNote wit 0 := by
+  obtain ⟨s₀, sₙ, steps, laws, gen, run, ns, hashes, ta, nc, sr, hi, hlen, wit, hw, h1, h2, h3⟩ :=
     toy_spend_nonvacuous
-  exact ⟨d, C, s₀, sₙ, steps,
+  refine ⟨s₀, sₙ, steps,
     { notSystem := ns, laws := laws, hashes := hashes, everyTxAssumptions := ta, sameRent := sr,
-      genesis := gen, codeRun := run, noCollision := nc }, rest⟩
+      genesis := gen, codeRun := run, noCollision := nc }, hi, ?_⟩
+  intro params r hr
+  have htx := hr.txs_eq
+  refine ⟨by rw [htx]; exact hlen, wit, fun j hj => ?_, h1, h2, h3⟩
+  rw [List.getElem_of_eq htx hj]
+  exact hw j _
 
-theorem examples_transact_connection_nonvacuous :
+theorem examples_transact_sound_nonvacuous :
     ∃ (d : CodeModel.Deployment) (rent : Nat → U64)
       (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit),
       (∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (s : CodeModel.State),
-        TransactConnectionHypotheses d rent C tx sysvarRent s
+        TransactSoundHypotheses d rent C tx sysvarRent s
         ∧ Accepts d s (tx.env sysvarRent) tx.instruction ∧ tx.args.extAmount.val > 0)
       ∧ (∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (s : CodeModel.State),
-        TransactConnectionHypotheses d rent C tx sysvarRent s
+        TransactSoundHypotheses d rent C tx sysvarRent s
         ∧ Accepts d s (tx.env sysvarRent) tx.instruction ∧ tx.args.extAmount.val < 0) := by
   obtain ⟨d, rent, C, laws, ns, hashes, ⟨s, _, tx, sr, _, reach, run, pos, ta, nc, same⟩,
     ⟨s', _, tx', sr', _, reach', run', pos', ta', nc', same'⟩⟩ := toy_transact_nonvacuous
@@ -136,9 +137,10 @@ attribute [local instance] toyPoseidon toySpecSha toySpecGroups toySpecG1Group
 
 theorem examples_donation_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      RunConnectionHypotheses toyD toyRent toyC s₀ steps sₙ
+      RunSoundHypotheses toyD toyRent toyC s₀ steps sₙ
       ∧ (∃ step ∈ steps, step.event = .env)
-      ∧ ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData toyD toyRent steps sₙ = some r.data → r.donated = 1 := by
+      ∧ ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
+        r.IsSpecRunOf toyD toyRent steps → r.donated = 1 := by
   obtain ⟨s₀, sₙ, steps, gen, run, ns, laws, hashes, ta, nc, sr, henv, hdon⟩ :=
     toy_donation_nonvacuous
   exact ⟨s₀, sₙ, steps,
@@ -147,9 +149,10 @@ theorem examples_donation_nonvacuous :
 
 theorem examples_admin_change_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
-      RunConnectionHypotheses toyD toyRent toyC s₀ steps sₙ
+      RunSoundHypotheses toyD toyRent toyC s₀ steps sₙ
       ∧ Initialized toyD sₙ
-      ∧ ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData toyD toyRent steps sₙ = some r.data →
+      ∧ ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
+        r.IsSpecRunOf toyD toyRent steps →
           r.adminChangesUpTo r.txs.length ≠ [] := by
   obtain ⟨s₀, sₙ, steps, gen, run, ns, laws, hashes, ta, nc, sr, hi, hadm⟩ :=
     toy_admin_change_nonvacuous
@@ -183,5 +186,6 @@ theorem examples_liveness_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
       pdas := pdas, reachable := reach, initialized := hi }, rest⟩
 
 end
+
 
 end Connection.Toy

@@ -1,5 +1,5 @@
 import Connection.Proofs.StepComplete
-import Connection.Proofs.RunMapsToSpec
+import Connection.Proofs.Records
 import Connection.Proofs.ToyComplete
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
@@ -127,8 +127,7 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     outside₁).2 with ⟨hno, -⟩ | ⟨-, params, hmap⟩
   · obtain ⟨⟨t, ht⟩, -⟩ := hi₁
     exact absurd ht (hno.1 _ t)
-  obtain ⟨r₀, hr₀, -⟩ := hmap.exists_mappedRun
-  have htx₀ : r₀.txs = _ := txs_of_toSpecRunData hr₀
+  obtain ⟨r₀, htx₀, -, -⟩ := hmap.exists_run
   -- the stretch after `initialize`: an allowed change from `r₀`'s last world
   have hn0 : r₀.txs.length = 0 := by rw [htx₀]; rfl
   have hfin : r₀.final = worldAfterTransacts toyD toyRent (Spec.initWorld params)
@@ -140,7 +139,7 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
   -- the deposit extends it
   have hdep : Spec.transact (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩)
       (toWorld toyD toyRent s₁') (toWorld toyD toyRent s₂') :=
-    transact_connection_pf ⟨_, _, toyGenesis, hrun₁⟩ hpid (.program h2' toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
+    transact_sound_pf ⟨_, _, toyGenesis, hrun₁⟩ hpid (.program h2' toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
       depAssumptions depAddressesDiffer depOutside
   rw [hw₀] at hdep
   obtain ⟨r, hrtx, hrf, -⟩ := r₀.snoc _ hb₀ _ _ hdep
@@ -182,7 +181,7 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
   -- the withdrawal's preconditions
   have hpre0 : Spec.transactPreconditions (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩)
       (toWorld toyD toyRent s₂') :=
-    (transact_connection_pf ⟨_, _, toyGenesis, hrun₂⟩ hpid (.program h3 toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
+    (transact_sound_pf ⟨_, _, toyGenesis, hrun₂⟩ hpid (.program h3 toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
       ⟨depAssumptions.pdasDoNotSign, spendDistinctNullifiers⟩ spendAddressesDiffer outside).1
   have hpre : Spec.transactPreconditions (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩) r.final := by
     rw [← hfinal]; exact hpre0

@@ -13,8 +13,8 @@ places:
 First the links every theorem needs, then the premises only completeness needs, then each
 connection theorem's hypotheses bundled into one structure (for the example code runs).
 
-No code/spec difference and no Solana detail is excluded from `transact_connection` or
-`run_connection`. G3a for the code excludes L1 and A0 by name, G3b excludes A0
+No code/spec difference and no Solana detail is excluded from `transact_sound` or
+`run_sound`. G3a for the code excludes L1 and A0 by name, G3b excludes A0
 (`Findings.lean`).
 
 Relied on, though not a hypothesis: core-model's `EnvStep` lets no outside action change the
@@ -50,8 +50,8 @@ structure HashesAgree (d : CodeModel.Deployment) : Prop where
 /-- `SameRent rent sysvarRent` (assumption): the code and the spec use the same rent. The spec
     takes its rent amounts as given (`toWorld` reads them from `rent`); the code reads Solana's
     `Rent` sysvar (`sysvarRent`, the runtime's, not the sender's). Ruled out: a Solana transaction
-    that sees a different rent, or none. `transact_connection` takes it for its `transact`
-    instruction, `run_connection` for every program instruction (`SameRentInRun`). -/
+    that sees a different rent, or none. `transact_sound` takes it for its `transact`
+    instruction, `run_sound` for every program instruction (`SameRentInRun`). -/
 def SameRent (rent : Nat → U64) (sysvarRent : Option (Nat → U64)) : Prop := sysvarRent = some rent
 
 /-- `SameRentInRun rent steps` (assumption, for a code run): every program instruction of the
@@ -115,18 +115,18 @@ structure ReachesProgram (d : CodeModel.Deployment) (s : CodeModel.State)
 /-! ## Every hypothesis of a connection theorem, bundled
 
 The statements about example code runs (`NonVacuityStatements.lean`, `Findings.lean`,
-`CodeModelStatements.lean`) claim that every hypothesis of a connection theorem holds. Each structure below lists those hypotheses, one
-field per hypothesis of the theorem, under the theorem's own names, and adds that no address
-collision occurs (the theorems' break). The findings' exclusions (L1, A0) are not included: the
-statements name them separately. -/
+`CodeModelStatements.lean`) claim that every hypothesis of a connection theorem holds. Each
+structure below lists those hypotheses, one field per hypothesis of the theorem, under the
+theorem's own names, and adds that no address collision occurs (the theorems' break). The
+findings' exclusions (L1, A0) are not included: the statements name them separately. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2] [CommGroup GT]
 
-/-- `TransactConnectionHypotheses d rent C tx sysvarRent s`: every hypothesis of
-    `transact_connection` holds for the `transact` instruction `tx`, with the `Rent` sysvar
+/-- `TransactSoundHypotheses d rent C tx sysvarRent s`: every hypothesis of
+    `transact_sound` holds for the `transact` instruction `tx`, with the `Rent` sysvar
     `sysvarRent`, in the chain state `s`, and no address collision occurs. -/
-structure TransactConnectionHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
+structure TransactSoundHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
     (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (tx : TransactTx)
     (sysvarRent : Option (Nat → U64)) (s : CodeModel.State) : Prop where
   /-- The program is not the System Program. -/
@@ -146,9 +146,9 @@ structure TransactConnectionHypotheses (d : CodeModel.Deployment) (rent : Nat �
   /-- No address collision occurs. -/
   noCollision : ¬ AddressCollision d {tx.args.proof}
 
-/-- `RunConnectionHypotheses d rent C s₀ steps sₙ`: every hypothesis of `run_connection` holds
+/-- `RunSoundHypotheses d rent C s₀ steps sₙ`: every hypothesis of `run_sound` holds
     for the code run `steps` from `s₀` to `sₙ`, and no address collision occurs. -/
-structure RunConnectionHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
+structure RunSoundHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
     (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (s₀ : CodeModel.State)
     (steps : List RunStep) (sₙ : CodeModel.State) : Prop where
   /-- The program is not the System Program. -/

@@ -1,3 +1,4 @@
+import Connection.Proofs.Records
 import Connection.Proofs.ToySpend
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
@@ -5,8 +6,8 @@ open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 Genesis, `initialize`, `update_deposit_limit` (the authority sets the limit to 7 lamports), then
 the deposit of 2 lamports of `Connection/Proofs/ToyRun.lean`. Because a transaction follows the
-admin instruction, the change is in the spec run (`toSpecRunData`): every spec run of the code run
-records it. So G5a and G5b for the code are not vacuous on an admin change
+admin instruction, the change is in the spec run (`IsSpecRunOf`): every spec run
+the code run maps to records it. So G5a and G5b for the code are not vacuous on an admin change
 (`toy_admin_change_nonvacuous`). -/
 
 namespace Connection.Toy
@@ -53,10 +54,10 @@ theorem toy_init_authority {s₁ : State} {tree : merkle_tree.MerkleTreeAccount}
     exact h1
   simpa [fromPubkey_toPubkey] using congrArg fromPubkey h2
 
-/-- **The hypotheses of `run_connection` and of the goals about runs hold with an admin change
+/-- **The hypotheses of `run_sound` and of the goals about runs hold with an admin change
     inside the run.** The code run `initialize`, `update_deposit_limit`, deposit satisfies every
-    hypothesis of `run_connection` and initializes the pool, and every spec run of it
-    (`toSpecRunData`) records an admin change before its last transaction. -/
+    hypothesis of `run_sound` and initializes the pool, and every spec run it maps to
+    (`IsSpecRunOf`) records an admin change before its last transaction. -/
 theorem toy_admin_change_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
       Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧ ProgramNotSystem toyD ∧
@@ -64,7 +65,8 @@ theorem toy_admin_change_nonvacuous :
       TransactAssumptionsInRun toyD steps ∧
       ¬ AddressCollision toyD (proofsIn steps) ∧
       SameRentInRun toyRent steps ∧ Initialized toyD s ∧
-      ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)), toSpecRunData toyD toyRent steps s = some r.data → r.adminChangesUpTo r.txs.length ≠ [] := by
+      ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
+        r.IsSpecRunOf toyD toyRent steps → r.adminChangesUpTo r.txs.length ≠ [] := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, -,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
   have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
@@ -113,12 +115,12 @@ theorem toy_admin_change_nonvacuous :
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with h | h | h <;> cases h <;> rfl
   · intro params r hr
-    have hlen : r.txs.length = 1 := by rw [show r.txs = _ from txs_of_toSpecRunData hr]; rfl
+    have hlen : r.txs.length = 1 := by rw [hr.txs_eq]; rfl
     -- the deposit is the only spec transaction; the admin instruction is in the stretch before it
     rw [hlen]
     simp only [Spec.Run.adminChangesUpTo, List.range_one, List.flatMap_cons, List.flatMap_nil,
       List.append_nil]
-    rw [show r.updatedValues 0 = _ from updatedValues_of_toSpecRunData hr 0]
-    simp [adminChangesBefore, stepsBetweenTransacts, RunStep.isTransact, adminChanges]
+    rw [hr.updatedValues_eq s₃ 0 (by rw [hlen]; decide)]
+    simp [adminChangesBefore, stepsBetweenTransacts, RunStep.isTransact, adminChangesOf, toMappedStepKind]
 
 end Connection.Toy

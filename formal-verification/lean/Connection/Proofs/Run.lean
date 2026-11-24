@@ -8,7 +8,7 @@ NOT FOR REVIEW: the statements are in `Connection/ConnectionTheorems.lean`. The 
 steps that the walk over a code run uses (`RunMapsToSpec.lean`). Before `initialize`, no program
 step can succeed. `initialize` starts the spec run at `initWorld`. Admin instructions and outside
 actions are changes allowed between transactions (`Spec.UpdatedValuesBetweenTransacts.Allowed`).
-Each `transact` instruction satisfies the spec's `transact` (`transact_connection_pf`).
+Each `transact` instruction satisfies the spec's `transact` (`transact_sound_pf`).
 -/
 
 namespace Connection
@@ -158,8 +158,8 @@ theorem ugc_between {d : Deployment} {rent : Nat → U64} {s s' : State}
     (h : execUpdateGlobalConfig d s tx a dep wd m = .ok s') :
     Initialized d s' ∧
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues
-        (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateGlobalConfig a dep wd m) [], s'⟩])) ∧
-      (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateGlobalConfig a dep wd m) [], s'⟩])).Allowed
+        (recordChanges (toWorld d rent s') (adminChangesOf d [⟨s, .program tx (.updateGlobalConfig a dep wd m) [], s'⟩])) ∧
+      (recordChanges (toWorld d rent s') (adminChangesOf d [⟨s, .program tx (.updateGlobalConfig a dep wd m) [], s'⟩])).Allowed
         (toWorld d rent s) := by
   unfold execUpdateGlobalConfig at h
   split at h
@@ -231,8 +231,8 @@ theorem udl_between {d : Deployment} {rent : Nat → U64} {s s' : State}
     (h : execUpdateDepositLimit d s tx a newLimit = .ok s') :
     Initialized d s' ∧
       toWorld d rent s' = (toWorld d rent s).withUpdatedValues
-        (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateDepositLimit a newLimit) [], s'⟩])) ∧
-      (recordChanges (toWorld d rent s') (adminChanges d [⟨s, .program tx (.updateDepositLimit a newLimit) [], s'⟩])).Allowed
+        (recordChanges (toWorld d rent s') (adminChangesOf d [⟨s, .program tx (.updateDepositLimit a newLimit) [], s'⟩])) ∧
+      (recordChanges (toWorld d rent s') (adminChangesOf d [⟨s, .program tx (.updateDepositLimit a newLimit) [], s'⟩])).Allowed
         (toWorld d rent s) := by
   unfold execUpdateDepositLimit at h
   split at h
@@ -866,7 +866,7 @@ theorem Run.toCodeRun {d : Deployment} {s s' : State} {events : List Event}
 
 
 /-- The per-transaction connection, for a `transact` in a code run from genesis. -/
-theorem transact_connection_pf {d : Deployment} {rent : Nat → U64} {s s' : State}
+theorem transact_sound_pf {d : Deployment} {rent : Nat → U64} {s s' : State}
     {tx : TxEnv} {a : TransactAccounts} {proof : zkcash_core.transact.Proof}
     {extAmount : I64} {fee : U64} {out1 out2 : Slice U8} {events : List CommitmentData}
     (reachable : Reachable d s) (hpid : d.programId ≠ systemProgram)
@@ -883,8 +883,8 @@ theorem transact_connection_pf {d : Deployment} {rent : Nat → U64} {s s' : Sta
   (transact_refines_verified C laws hs hashes (wf_reachable hgen hrun hpid hashes) txAssumptions
     hrentPos newAddressesDiffer sameRent)
 
-/-- `transact_connection_pf` for `step` directly: if `step` accepts, the spec's `transact` holds. -/
-theorem transact_connection_step_pf {d : Deployment} {rent : Nat → U64} {s : State}
+/-- `transact_sound_pf` for `step` directly: if `step` accepts, the spec's `transact` holds. -/
+theorem transact_sound_step_pf {d : Deployment} {rent : Nat → U64} {s : State}
     {tx : TxEnv} {a : TransactAccounts} {proof : zkcash_core.transact.Proof}
     {extAmount : I64} {fee : U64} {out1 out2 : Slice U8}
     (reachable : Reachable d s) (hpid : d.programId ≠ systemProgram) (rentPos : tx.RentPositive)
@@ -899,12 +899,12 @@ theorem transact_connection_step_pf {d : Deployment} {rent : Nat → U64} {s : S
             (toWorld d rent s) (toWorld d rent s')
       | .error _ => True :=
   match hs : step d s tx (.transact a proof extAmount fee out1 out2) with
-  | .ok (_, _) => transact_connection_pf reachable hpid (.program hs rentPos (.nil _)) C laws hashes
+  | .ok (_, _) => transact_sound_pf reachable hpid (.program hs rentPos (.nil _)) C laws hashes
       txAssumptions newAddressesDiffer sameRent
   | .error _ => trivial
 
-/-- `transact_connection_step_pf` as `transact_connection` states it, arguments in its order. -/
-theorem transact_connection_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
+/-- `transact_sound_step_pf` as `transact_sound` states it, arguments in its order. -/
+theorem transact_sound_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
     {sysvarRent : Option (Nat → U64)} {s : State} (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
     (hashes : HashesAgree d) (rentPositive : RentIsPositive rent)
@@ -916,7 +916,7 @@ theorem transact_connection_of {d : Deployment} {rent : Nat → U64} {tx : Trans
       | .ok (s', _) => Spec.transact (toInputs tx) (toWorld d rent s) (toWorld d rent s')
       | .error _ => True)
       ∨ AddressCollision d {tx.args.proof} :=
-  or_collision fun hc => transact_connection_step_pf reachable hpid
+  or_collision fun hc => transact_sound_step_pf reachable hpid
     (rentPositive_of_sameRent rentPositive sameRent) C laws hashes txAssumptions
     (newDiffer_of_noCollision (Set.mem_singleton _) hc) sameRent
 

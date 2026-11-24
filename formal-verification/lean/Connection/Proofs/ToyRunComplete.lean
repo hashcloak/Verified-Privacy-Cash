@@ -5,8 +5,8 @@ open Aeneas Aeneas.Std Result PrivacyCash.Model
 /-! # A spec run that satisfies every hypothesis of run completeness (not for review)
 
 The spec run of the example code run genesis, `initialize`, the deposit of 2 lamports
-(`Proofs/ToyRun.lean`), obtained by soundness (`mapInv_of_runFacts`, `MapsToSpecRun.exists_mappedRun`). It is a run of the
-toy deployment (`toDeploymentData`), its one transaction is neither L1 nor A0, and no address
+(`Proofs/ToyRun.lean`), obtained by soundness (`mapInv_of_runFacts`, `MapsToSpecRun.exists_run`). It
+is a run of the toy deployment (`toDeploymentData`), its one transaction is neither L1 nor A0, and no address
 collides. -/
 
 namespace Connection.Toy
@@ -66,9 +66,8 @@ theorem toy_run_complete_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
   rcases (mapInv_of_runFacts (C := toyC) toyLaws hpid toyHashesAgree toyGenesis hpath runFacts
     sameRent).2 with ⟨-, henv⟩ | ⟨-, params, hmap⟩
   · exact absurd (henv _ List.mem_cons_self) (by simp)
-  obtain ⟨r, hparts, -⟩ := hmap.exists_mappedRun
+  obtain ⟨r, htx, -, -⟩ := hmap.exists_run
   have hdep := hmap.deployment
-  have htx : r.txs = _ := txs_of_toSpecRunData hparts
   have hr : r.txs = [depInputs] := by rw [htx]; rfl
   have hj : ∀ tx ∈ r.txs, tx = depInputs := by
     intro tx h

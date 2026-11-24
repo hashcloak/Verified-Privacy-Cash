@@ -39,7 +39,7 @@ flowchart TB
 
 **What is proved: two connection theorems.**
 
-1. `transact_connection`, one transaction. `toWorld` maps a chain state to a spec world;
+1. `transact_sound`, one transaction. `toWorld` maps a chain state to a spec world;
    `toInputs` maps a `transact` as sent (`TransactTx`) to the spec's transaction inputs.
    Whenever the code accepts a `transact`, the spec's `transact` relates the two mapped worlds:
 
@@ -53,7 +53,7 @@ $$
 
    All the spec's preconditions hold, and the effects are exactly the spec's.
 
-2. `run_connection`, a whole execution. Every execution of the code model from genesis, read
+2. `run_sound`, a whole execution. Every execution of the code model from genesis, read
    through the mapping, is a run of the spec.
 
 $$
@@ -79,8 +79,8 @@ using the spec's own property (`NoDoubleSpend` becomes `noDoubleSpend_code`).
 
 | Goals | Code theorems | From |
 |---|---|---|
-| G1a, G1b, G1c, G1d, G5a, G5b | `spendsAreGenuine_code`, `noDoubleSpend_code`, `poolBacksNotes_code`, `onlyOwnerSpends_code`, `onlyAuthoritiesChangeConfig_code`, `adminPowersLimited_code` | `run_connection` |
-| G2a, G4a, G4b | `samePayout_code`, `onlySignersPay_code`, `exactPayouts_code` | `transact_connection` |
+| G1a, G1b, G1c, G1d, G5a, G5b | `spendsAreGenuine_code`, `noDoubleSpend_code`, `poolBacksNotes_code`, `onlyOwnerSpends_code`, `onlyAuthoritiesChangeConfig_code`, `adminPowersLimited_code` | `run_sound` |
+| G2a, G4a, G4b | `samePayout_code`, `onlySignersPay_code`, `exactPayouts_code` | `transact_sound` |
 | G3a, G3b | `honestSpendIsAccepted_code`, `adminsCannotLockWithdrawals_code` | completeness (`transact_complete_except_L1_A0`), for the transaction as submitted (`ReachesProgram`); L1 and A0 excluded |
 
 Not carried over: G2b (about circuit witnesses only).
@@ -157,19 +157,26 @@ says?
 - Do the maps match the program? Field elements big-endian and read mod p; addresses
   little-endian; nullifier accounts count as 0 in balances (`s.lamports`).
 - Is the spec's verifying key the program's (`programKey`)?
-- Do `toTxInputs` and `adminChanges` map the right steps (each lists every kind of event)? Do the run
-  maps pick the right worlds? `worldAfterTransacts` (after `j` `transact`
-  instructions), `worldBeforeTransact` (right before one),
-  `stepsBetweenTransacts`, `adminChangesBefore`, combined in `toSpecRunData`.
+- Does `toMappedStepKind` map every kind of event to the right kind of step, with the right
+  spec transaction or admin change? `toMappedStep` adds the worlds right before and after
+  (`toWorld`).
 
 **`ConnectionVocabulary.lean`**
-- In `Mapping.lean`: does `toSpecRunData` map the code run right? `toInitParamsData` (the
-  start parameters from the `initialize` instruction), `startWorldOf` (world 0: the chain state
-  after `initialize`, with the three new accounts at their rent).
-- `ChainChangesAllowed`: is the chain state right before each `transact` instruction (and `sₙ`)
-  the mapped spec run's world with only its balances and config updated, and are the changes
-  after the last `transact` instruction allowed? The rest comes from `Spec.Run`.
-- `Spec.Run.data`, `SpecRunData.AgreeUpTo`: the data of a spec run, and agreement up to its end.
+- `MappedStep.Allowed`: is it the spec's rule for each kind of step after the start (`transact`,
+  `AllowedChange` with exactly the admin change)? `MappedStep.Starts` with
+  `InitializeStarts.deployment`: do they fix every data field of `Spec.InitParams` that
+  `initWorld` reads by the code?
+- `TransactSound`, `TransactComplete`: are they 1a's and 2a's claims, word for word?
+- `run_sound`, `IsSpecRunOf`: is each existential (`preInit`, `init`, `run`, `params`,
+  `specRun`) fixed by the code run?
+
+**`Mapping.lean`, the map of a code run**
+- `SplitRun.join` and `SplitRun.others`: do `splitAtTransacts_correct` and
+  `splitAtTransacts_unique` say that the split is the code run, cut at its `transact`
+  instructions?
+- `SplitRun.specTxs`, `SplitRun.specWorlds`, `SplitRun.specUpdatedValues`: does each map the
+  split into its field of `Spec.Run` with 1a's maps (`toInputs`, `toWorld`)? What they drop is
+  listed in the section's docstring.
 
 **Core-model, which the theorems trust**
 - `EnvStep` (`core-model/PrivacyCash/Model/Execution.lean`): nothing outside the program
@@ -185,7 +192,7 @@ nix develop path:. -c bash -c "cd lean && lake build"
 ```
 
 The build must succeed with no `sorry` warning from `Connection/`. To see what a theorem
-relies on, add `#print axioms Connection.run_connection` to a scratch file and run it with
+relies on, add `#print axioms Connection.run_sound` to a scratch file and run it with
 `lake env lean`. Only `propext`, `Classical.choice` and `Quot.sound` are acceptable.
 
 ## Reporting

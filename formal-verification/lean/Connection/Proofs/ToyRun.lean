@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 Genesis, `initialize`, one deposit of 2 lamports, in the toy deployment of `Connection/Proofs/Toy.lean`, with
 a toy PDA derivation (`toyCPA`) that separates the addresses the run uses. Every hypothesis of
-`transact_connection` holds for the deposit (`toy_run`). `toy_deposit_ok` also describes
+`transact_sound` holds for the deposit (`toy_run`). `toy_deposit_ok` also describes
 the state after the deposit, from which `Proofs/ToySpend.lean` continues with a withdrawal. -/
 
 namespace Connection.Toy
@@ -664,7 +664,7 @@ theorem toy_deposit_ok (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
     hsubs hT0 hTn hTb hTm hkb hcb hdr hwr hmr
 
 
-/-! ## The whole example code run: every hypothesis of `transact_connection` holds -/
+/-! ## The whole example code run: every hypothesis of `transact_sound` holds -/
 
 def toyRent : Nat → U64 := fun _ => 1#u64
 

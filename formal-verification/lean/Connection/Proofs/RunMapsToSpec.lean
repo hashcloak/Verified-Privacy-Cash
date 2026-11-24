@@ -1,12 +1,12 @@
-import Connection.Proofs.Run
+import Connection.Proofs.StepSound
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 /-! # Proofs: a code run, mapped into the spec, follows the spec's rules for a run
 
-NOT FOR REVIEW: the statement is `run_connection` (`Connection/ConnectionTheorems.lean`). The proof
+NOT FOR REVIEW: the statement is `run_sound` (`Connection/ConnectionTheorems.lean`). The proof
 walks over the code run one step at a time and keeps `MapsToSpecRun` for the steps so far. Before
 `initialize`, only outside actions succeed. `initialize` starts the spec run. Each `transact`
-instruction is `transact_connection_pf` and opens a new stretch. Admin instructions and outside
+instruction is `transact_sound_pf` and opens a new stretch. Admin instructions and outside
 actions extend the current stretch by an allowed change.
 -/
 
@@ -122,7 +122,7 @@ theorem adminChangesBefore_snoc_transact_new (d : Deployment) (l : List RunStep)
     adminChangesBefore d (l ++ [x]) ((List.filter RunStep.isTransact l).length + 1) = [] := by
   unfold adminChangesBefore
   rw [stretchesOf_snoc_transact l x hx, List.getElem?_append_right (by rw [stretchesOf_length])]
-  simp [stretchesOf_length, adminChanges]
+  simp [stretchesOf_length, adminChangesOf]
 
 theorem adminChangesBefore_snoc_other_lt (d : Deployment) (l : List RunStep) (x : RunStep)
     (hx : x.isTransact = false) (j : ℕ) (hj : j < (List.filter RunStep.isTransact l).length) :
@@ -134,7 +134,7 @@ theorem adminChangesBefore_snoc_other_lt (d : Deployment) (l : List RunStep) (x 
 theorem adminChangesBefore_snoc_other_last (d : Deployment) (l : List RunStep) (x : RunStep)
     (hx : x.isTransact = false) :
     adminChangesBefore d (l ++ [x]) (List.filter RunStep.isTransact l).length =
-      adminChangesBefore d l (List.filter RunStep.isTransact l).length ++ adminChanges d [x] := by
+      adminChangesBefore d l (List.filter RunStep.isTransact l).length ++ adminChangesOf d [x] := by
   unfold adminChangesBefore
   have hlen : (List.filter RunStep.isTransact l).length = (stepsBetweenTransacts l).length - 1 := by
     rw [stretchesOf_length]; rfl
@@ -168,10 +168,10 @@ theorem adminChangesBefore_append_others (d : Deployment) (l : List RunStep) :
     ∀ more : List RunStep, (∀ x ∈ more, x.isTransact = false) →
       (∀ j < (List.filter RunStep.isTransact l).length, adminChangesBefore d (l ++ more) j = adminChangesBefore d l j) ∧
       adminChangesBefore d (l ++ more) (List.filter RunStep.isTransact l).length =
-        adminChangesBefore d l (List.filter RunStep.isTransact l).length ++ adminChanges d more := by
+        adminChangesBefore d l (List.filter RunStep.isTransact l).length ++ adminChangesOf d more := by
   intro more
   induction more using List.reverseRecOn with
-  | nil => intro _; simp [adminChanges]
+  | nil => intro _; simp [adminChangesOf]
   | append_singleton m y ih =>
     intro hm
     have hm' : ∀ x ∈ m, x.isTransact = false := fun x hx => hm x (by simp [hx])
@@ -261,23 +261,20 @@ variable [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
     start `params`, and its start world is `initWorld params`. -/
 structure InitializeMatches (d : Deployment) (rent : Nat → U64) (params : Spec.InitParams)
     (txEnv : TxEnv) (a : InitializeAccounts) (after : State) : Prop where
-  data : params.data = toInitParamsData d rent txEnv a after
+  deployment : params.deploymentData = toDeploymentData d rent
+  initializer : params.initializer = toPubkey a.authority
+  signers : params.signers = txEnv.signers.map toPubkey
+  config : params.cfg = (toWorld d rent after).state.config
   start : startWorldOf d rent after = Spec.initWorld params
-
-/-- `AllowedBetweenTransacts w chs w'`: world `w'` follows world `w` by a change the spec allows
-    between spec transactions, which made the admin changes `chs`. That is, `w'` is `w` with new
-    balances and config (`withUpdatedValues`), and these are allowed (`Allowed`). -/
-def AllowedBetweenTransacts (w : Spec.World) (chs : List Spec.AdminChange) (w' : Spec.World) :
-    Prop :=
-  let b : Spec.UpdatedValuesBetweenTransacts := ⟨w'.balances, w'.state.config, chs⟩
-  b.Allowed w ∧ w' = w.withUpdatedValues b
+  change : AllowedChange (Spec.initWorld params) [] (toWorld d rent after)
 
 /-- `MapsToSpecRun d rent steps sₙ params`: the invariant of the walk over a code run. Mapped into
     the spec by `toWorld`, the code run `steps` ending in `sₙ` follows the rules of a spec run from
     `initWorld params`: this deployment, one `initialize` instruction that starts it
     (`InitializeMatches`), the spec's `transact` around every `transact` instruction, and an
-    allowed change between them (and after the last). `MapsToSpecRun.toSpecRunData_eq` and
-    `MapsToSpecRun.exists_mappedRun` turn it into the conclusion of `run_connection`. -/
+    allowed change between them (and after the last). `MapsToSpecRun.exists_mapped` and
+    `MapsToSpecRun.initializeStarts` (`Proofs/Records.lean`) turn it into the conclusion of
+    `run_sound`. -/
 structure MapsToSpecRun (d : Deployment) (rent : Nat → U64) (steps : List RunStep)
     (sₙ : State) (params : Spec.InitParams) : Prop where
   deployment : params.deploymentData = toDeploymentData d rent
@@ -290,16 +287,18 @@ structure MapsToSpecRun (d : Deployment) (rent : Nat → U64) (steps : List RunS
       Spec.transact (toInputs ⟨txEnv.toTxContext, accounts, ⟨proof, ext, fee, out1, out2⟩⟩)
         (toWorld d rent step.before) (toWorld d rent step.after)
   betweenTransacts : ∀ j ≤ (List.filter RunStep.isTransact steps).length,
-    AllowedBetweenTransacts (worldAfterTransacts d rent (Spec.initWorld params) steps j)
+    AllowedChange (worldAfterTransacts d rent (Spec.initWorld params) steps j)
       (adminChangesBefore d steps j)
       (worldBeforeTransact d rent steps sₙ j)
+  split : ∃ preInit init run, steps = preInit ++ init :: run ∧ (∀ step ∈ preInit, step.event = .env) ∧
+    init.isInitialize = true ∧ ∀ step ∈ run, step.isInitialize = false
 
 omit [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
   [Module Spec.F Spec.G1] [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment] in
 /-- Two allowed changes in a row are one allowed change, with both lists of admin changes. -/
-theorem AllowedBetweenTransacts.trans {w w' w'' : Spec.World} {chs chs' : List Spec.AdminChange}
-    (h : AllowedBetweenTransacts w chs w') (h' : AllowedBetweenTransacts w' chs' w'') :
-    AllowedBetweenTransacts w (chs ++ chs') w'' := by
+theorem AllowedChange.trans {w w' w'' : Spec.World} {chs chs' : List Spec.AdminChange}
+    (h : AllowedChange w chs w') (h' : AllowedChange w' chs' w'') :
+    AllowedChange w (chs ++ chs') w'' := by
   obtain ⟨ha, hw⟩ := h
   obtain ⟨ha', hw'⟩ := h'
   have hA := Spec.UpdatedValuesBetweenTransacts.Allowed.trans ha (hw ▸ ha')
@@ -311,8 +310,8 @@ theorem AllowedBetweenTransacts.trans {w w' w'' : Spec.World} {chs chs' : List S
 omit [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
   [Module Spec.F Spec.G1] [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment] in
 /-- No change is an allowed change. -/
-theorem AllowedBetweenTransacts.refl (d : Deployment) (rent : Nat → U64) (s : State) :
-    AllowedBetweenTransacts (toWorld d rent s) [] (toWorld d rent s) :=
+theorem AllowedChange.refl (d : Deployment) (rent : Nat → U64) (s : State) :
+    AllowedChange (toWorld d rent s) [] (toWorld d rent s) :=
   ⟨Spec.UpdatedValuesBetweenTransacts.Allowed.self _ (toWorld_fit d rent s),
     (Spec.World.withUpdatedValues_self _).symm⟩
 
@@ -322,7 +321,7 @@ theorem MapsToSpecRun.snoc_other {d : Deployment} {rent : Nat → U64} {l : List
     {s s' : State} {params : Spec.InitParams} {x : RunStep}
     (h : MapsToSpecRun d rent l s params)
     (hinit : x.isInitialize = false) (hx : x.isTransact = false)
-    (hchange : AllowedBetweenTransacts (toWorld d rent s) (adminChanges d [x]) (toWorld d rent s')) :
+    (hchange : AllowedChange (toWorld d rent s) (adminChangesOf d [x]) (toWorld d rent s')) :
     MapsToSpecRun d rent (l ++ [x]) s' params where
   deployment := h.deployment
   initializeOnce := by rw [List.filter_append]; simpa [hinit] using h.initializeOnce
@@ -350,6 +349,12 @@ theorem MapsToSpecRun.snoc_other {d : Deployment} {rent : Nat → U64} {l : List
       have hold := h.betweenTransacts _ le_rfl
       rw [stretchEnd_last] at hold
       exact hold.trans hchange
+  split := by
+    obtain ⟨preInit, init, run, hs, hpre, hi, hpost⟩ := h.split
+    refine ⟨preInit, init, run ++ [x], by rw [hs]; simp, hpre, hi, fun st hst => ?_⟩
+    rcases List.mem_append.mp hst with h' | h'
+    · exact hpost st h'
+    · rw [List.mem_singleton.mp h']; exact hinit
 
 /-- A `transact` step whose square holds closes the last stretch and opens a new one. -/
 theorem MapsToSpecRun.snoc_transact {d : Deployment} {rent : Nat → U64} {l : List RunStep}
@@ -391,7 +396,13 @@ theorem MapsToSpecRun.snoc_transact {d : Deployment} {rent : Nat → U64} {l : L
     · obtain rfl : j = (List.filter RunStep.isTransact l).length + 1 := by omega
       rw [specWorld_snoc_new d rent params l x hx,
         adminChangesBefore_snoc_transact_new d l x hx, stretchEnd_snoc_transact_new d rent l x x.after hx]
-      exact AllowedBetweenTransacts.refl d rent x.after
+      exact AllowedChange.refl d rent x.after
+  split := by
+    obtain ⟨preInit, init, run, hs, hpre, hi, hpost⟩ := h.split
+    refine ⟨preInit, init, run ++ [x], by rw [hs]; simp, hpre, hi, fun st hst => ?_⟩
+    rcases List.mem_append.mp hst with h' | h'
+    · exact hpost st h'
+    · rw [List.mem_singleton.mp h']; exact hinit
 
 /-- Steps that are neither `initialize` nor `transact`, with an allowed change overall, extend
     the last stretch. -/
@@ -399,7 +410,7 @@ theorem MapsToSpecRun.append_others {d : Deployment} {rent : Nat → U64} {l mor
     {s s' : State} {params : Spec.InitParams}
     (h : MapsToSpecRun d rent l s params)
     (hmore : ∀ x ∈ more, x.isTransact = false ∧ x.isInitialize = false)
-    (hchange : AllowedBetweenTransacts (toWorld d rent s) (adminChanges d more) (toWorld d rent s')) :
+    (hchange : AllowedChange (toWorld d rent s) (adminChangesOf d more) (toWorld d rent s')) :
     MapsToSpecRun d rent (l ++ more) s' params where
   deployment := h.deployment
   initializeOnce := by
@@ -433,6 +444,12 @@ theorem MapsToSpecRun.append_others {d : Deployment} {rent : Nat → U64} {l mor
       have hold := h.betweenTransacts _ le_rfl
       rw [stretchEnd_last] at hold
       exact hold.trans hchange
+  split := by
+    obtain ⟨preInit, init, run, hs, hpre, hi, hpost⟩ := h.split
+    refine ⟨preInit, init, run ++ more, by rw [hs]; simp, hpre, hi, fun st hst => ?_⟩
+    rcases List.mem_append.mp hst with h' | h'
+    · exact hpost st h'
+    · exact (hmore st h').2
 
 omit [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
   [Module Spec.F Spec.G1] [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment] in
@@ -469,10 +486,15 @@ theorem initializeMatches_of {d : Deployment} {rent : Nat → U64} {s' : State} 
     (hcfg : params.cfg = (toWorld d rent s').state.config)
     (hbal : params.balances = (toWorld d rent s').balances)
     (heq : toWorld d rent s' = (Spec.initWorld params).withUpdatedValues
-      (Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s'))) :
+      (Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s')))
+    (ha : (Spec.UpdatedValuesBetweenTransacts.unchanged (toWorld d rent s')).Allowed
+      (Spec.initWorld params)) :
     InitializeMatches d rent params tx a s' where
-  data := by
-    simp only [Spec.InitParams.data, toInitParamsData, hdep, hcfg, hinit, hsigners]
+  change := ⟨ha, heq⟩
+  deployment := hdep
+  initializer := hinit
+  signers := hsigners
+  config := hcfg
   start := by
     refine startWorldOf_eq hdep ?_ (fun x _ _ _ => by rw [hbal])
     have h1 := congrArg Spec.World.state heq
@@ -484,13 +506,6 @@ theorem initializeMatches_of {d : Deployment} {rent : Nat → U64} {s' : State} 
 end
 
 /-! ## The walk over the code run -/
-
-theorem toTxInputs_of_env {steps : List RunStep}
-    (h : ∀ step ∈ steps, step.event = .env) : toTxInputs steps = [] := by
-  unfold toTxInputs
-  rw [List.filterMap_eq_nil_iff]
-  intro st hst
-  simp [h st hst]
 
 section
 variable [Spec.PoseidonHashes] [Spec.Sha] {G1 G2 GT : Type} [AddCommGroup G1] [Inhabited G2]
@@ -553,7 +568,7 @@ theorem mapInv_snoc {d : Deployment} {rent : Nat → U64}
         · rw [List.mem_singleton.mp h]; rfl
       have hT : List.filter RunStep.isTransact (pre ++ [⟨s, .program tx (.initialize a) [], s'⟩]) = [] :=
         List.filter_eq_nil_iff.mpr (fun st hst => by simp [hnoT st hst])
-      refine ⟨params, ⟨hdep, ?_, ?_, ?_, ?_⟩⟩
+      refine ⟨params, ⟨hdep, ?_, ?_, ?_, ?_, ?_⟩⟩
       · rw [List.filter_append, List.filter_eq_nil_iff.mpr
           (fun st hst => by simp [RunStep.isInitialize, hn.2 st hst])]
         rfl
@@ -563,7 +578,7 @@ theorem mapInv_snoc {d : Deployment} {rent : Nat → U64}
         · obtain rfl := List.mem_singleton.mp h
           simp only [Event.program.injEq, Instruction.initialize.injEq] at he
           obtain ⟨rfl, rfl, -⟩ := he
-          exact initializeMatches_of hdep hp5 hp6 hp7 hp8 heq
+          exact initializeMatches_of hdep hp5 hp6 hp7 hp8 heq ha
       · intro st hst txEnv' a' p' e' f' o1 o2 em' he
         rcases List.mem_append.mp hst with h | h
         · rw [hn.2 st h] at he; cases he
@@ -573,21 +588,22 @@ theorem mapInv_snoc {d : Deployment} {rent : Nat → U64}
         rw [hT] at hj
         obtain rfl : j = 0 := by simpa using hj
         have hS := stretchesOf_of_no_transact _ hnoT
-        have hAdm : adminChanges d (pre ++ [⟨s, .program tx (.initialize a) [], s'⟩]) = [] := by
-          have hpreAdm : adminChanges d pre = [] := by
-            unfold adminChanges
+        have hAdm : adminChangesOf d (pre ++ [⟨s, .program tx (.initialize a) [], s'⟩]) = [] := by
+          have hpreAdm : adminChangesOf d pre = [] := by
+            unfold adminChangesOf
             rw [List.filterMap_eq_nil_iff]
             intro st hst
-            simp [hn.2 st hst]
+            simp [toMappedStepKind, hn.2 st hst]
           rw [adminChanges_append, hpreAdm]
           rfl
-        show AllowedBetweenTransacts (Spec.initWorld params)
-          (adminChanges d ((stepsBetweenTransacts (pre ++ [⟨s, .program tx (.initialize a) [], s'⟩]))[0]?.getD []))
+        show AllowedChange (Spec.initWorld params)
+          (adminChangesOf d ((stepsBetweenTransacts (pre ++ [⟨s, .program tx (.initialize a) [], s'⟩]))[0]?.getD []))
           (worldBeforeTransact d rent (pre ++ [⟨s, .program tx (.initialize a) [], s'⟩]) s' 0)
         rw [hS]
         simp only [List.getElem?_cons_zero, Option.getD_some, hAdm, worldBeforeTransact, hT,
           List.getElem?_nil]
         exact ⟨ha, heq⟩
+      · exact ⟨pre, ⟨s, .program tx (.initialize a) [], s'⟩, [], by simp, hn.2, rfl, by simp⟩
   · -- initialized
     cases e with
     | env =>
@@ -654,7 +670,7 @@ theorem mapInv_run {d : Deployment} {rent : Nat → U64}
     exact hr tx ix em (by simp [eventsOf, he])
 
 /-- In a code run from genesis with the soundness assumptions, every `transact` step has its
-    square (`transact_connection_pf`). -/
+    square (`transact_sound_pf`). -/
 theorem transactSquare_of_runFacts {d : Deployment} {rent : Nat → U64}
     {C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT} (laws : PairingLaws C.e)
     (hpid : d.programId ≠ systemProgram) (hashes : HashesAgree d)
@@ -673,7 +689,7 @@ theorem transactSquare_of_runFacts {d : Deployment} {rent : Nat → U64}
     simp only [eventsOf, List.map_append, List.map_cons, List.mem_append, List.mem_cons]
     exact Or.inr (Or.inl he.symm)
   obtain ⟨txAssumptions, newDiffer⟩ := hf.eachStep _ _ _ hm
-  exact transact_connection_pf ⟨s₀, eventsOf l₁, hgen, h1.toRun⟩ hpid
+  exact transact_sound_pf ⟨s₀, eventsOf l₁, hgen, h1.toRun⟩ hpid
     (.program hstep hrentPos (.nil _)) C laws hashes txAssumptions newDiffer (sameRent _ _ _ hm)
 
 /-- `mapInv_run` with the soundness assumptions. -/
@@ -754,52 +770,17 @@ section
 variable [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
   [Module Spec.F Spec.G1] [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment]
 
-/-- The map finds the code run's one `initialize` instruction, and maps the code run to the data
-    of the spec run from `initWorld params`. -/
-theorem MapsToSpecRun.toSpecRunData_eq {d : Deployment} {rent : Nat → U64}
+/-- **The walk's spec run exists.** A code run that the walk maps onto `initWorld params` has a
+    spec run made of its data by index: its spec transactions, the worlds right after them, and
+    the changes before them. -/
+theorem MapsToSpecRun.exists_run {d : Deployment} {rent : Nat → U64}
     {steps : List RunStep} {sₙ : State} {params : Spec.InitParams}
     (h : MapsToSpecRun d rent steps sₙ params) :
-    toSpecRunData d rent steps sₙ = some
-      { params := params.data
-        txs := toTxInputs steps
-        ws := worldAfterTransacts d rent (Spec.initWorld params) steps
-        updatedValues := fun j => ⟨(worldBeforeTransact d rent steps sₙ j).balances,
-          (worldBeforeTransact d rent steps sₙ j).state.config, adminChangesBefore d steps j⟩ } := by
-  obtain ⟨⟨before, ev, after⟩, hx⟩ := List.length_eq_one_iff.mp h.initializeOnce
-  have hmem : ⟨before, ev, after⟩ ∈ steps.filter RunStep.isInitialize := by
-    rw [hx]; exact List.mem_singleton_self _
-  obtain ⟨hxs, hxi⟩ := List.mem_filter.mp hmem
-  cases ev with
-  | env => simp [RunStep.isInitialize] at hxi
-  | program txEnv ix em =>
-    cases ix <;> simp [RunStep.isInitialize] at hxi
-    rename_i a
-    have hm := h.start _ hxs txEnv a em rfl
-    unfold toSpecRunData
-    rw [hx]
-    simp only [hm.data, hm.start]
-
-/-- The mapped code run sees only allowed chain changes between its `transact` instructions,
-    and after the last one. -/
-theorem MapsToSpecRun.chainChangesAllowed {d : Deployment} {rent : Nat → U64}
-    {steps : List RunStep} {sₙ : State} {params : Spec.InitParams}
-    (h : MapsToSpecRun d rent steps sₙ params) :
-    ChainChangesAllowed d rent steps sₙ
-      { params := params.data
-        txs := toTxInputs steps
-        ws := worldAfterTransacts d rent (Spec.initWorld params) steps
-        updatedValues := fun j => ⟨(worldBeforeTransact d rent steps sₙ j).balances,
-          (worldBeforeTransact d rent steps sₙ j).state.config, adminChangesBefore d steps j⟩ } :=
-  have hlen := toTxInputs_length steps
-  ⟨fun j hj => (h.betweenTransacts j (hlen ▸ hj)).2, (h.betweenTransacts _ hlen.le).1⟩
-
-/-- **The mapped spec run exists.** A code run that follows the spec's rules has a spec run made
-    of its mapped data. -/
-theorem MapsToSpecRun.exists_mappedRun {d : Deployment} {rent : Nat → U64}
-    {steps : List RunStep} {sₙ : State} {params : Spec.InitParams}
-    (h : MapsToSpecRun d rent steps sₙ params) :
-    ∃ r : Spec.Run (Spec.initWorld params),
-      toSpecRunData d rent steps sₙ = some r.data ∧ ChainChangesAllowed d rent steps sₙ r.data := by
+    ∃ r : Spec.Run (Spec.initWorld params), r.txs = toTxInputs steps ∧
+      (∀ j ≤ r.txs.length, r.ws j = worldAfterTransacts d rent (Spec.initWorld params) steps j) ∧
+      ∀ j < r.txs.length, r.updatedValues j =
+        ⟨(worldBeforeTransact d rent steps sₙ j).balances,
+          (worldBeforeTransact d rent steps sₙ j).state.config, adminChangesBefore d steps j⟩ := by
   have hlen := toTxInputs_length steps
   refine ⟨{
     txs := toTxInputs steps
@@ -809,7 +790,7 @@ theorem MapsToSpecRun.exists_mappedRun {d : Deployment} {rent : Nat → U64}
         adminChangesBefore d steps j⟩
     start := rfl
     allowed := fun j hj => (h.betweenTransacts j (by omega)).1
-    step := fun j hj => ?_ }, h.toSpecRunData_eq, h.chainChangesAllowed⟩
+    step := fun j hj => ?_ }, rfl, fun _ _ => rfl, fun _ _ => rfl⟩
   have hj' : j < (List.filter RunStep.isTransact steps).length := by omega
   have heq := (h.betweenTransacts j hj'.le).2
   obtain ⟨txEnv, a, proof, ext, fee, out1, out2, em, hev, hin⟩ :=
@@ -832,68 +813,6 @@ theorem MapsToSpecRun.exists_mappedRun {d : Deployment} {rent : Nat → U64}
     (worldAfterTransacts d rent (Spec.initWorld params) steps (j + 1))
   rw [← heq, htx, hb, ha]
   exact hsq
-
-end
-
-section
-variable [Spec.PoseidonHashes] [Spec.Sha] {G1 G2 GT : Type} [AddCommGroup G1] [Inhabited G2]
-  [Module Spec.F G1] [CommGroup GT]
-
-/-- **What the spec proves of all its runs holds of an initialized code run's mapped spec run.** -/
-theorem mapped_run_satisfies {d : Deployment} {rent : Nat → U64} {s₀ s : State}
-    {steps : List RunStep}
-    (hgen : Genesis d.programId s₀) (hrun : CodeRun d s₀ steps s)
-    (hpid : d.programId ≠ systemProgram)
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d) (runFacts : RunFacts d (eventsOf steps))
-    (sameRent : ∀ tx ix em, .program tx ix em ∈ eventsOf steps →
-      SameRent rent tx.minimumBalance) (hi : Initialized d s) :
-    withSyscallSpec C in
-    ∀ (P : ∀ params : Spec.InitParams, Spec.Run (Spec.initWorld params) → Prop),
-      (∀ params r, P params r) →
-      ∃ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-        toSpecRunData d rent steps s = some r.data ∧ P params r := by
-  withSyscallSpec C
-  intro P hP
-  rcases (mapInv_of_runFacts (C := C) laws hpid hashes hgen hrun runFacts sameRent).2 with
-    ⟨hn, -⟩ | ⟨-, params, h⟩
-  · obtain ⟨⟨t, ht⟩, -, -⟩ := hi
-    exact (hn.1 _ _ ht).elim
-  · obtain ⟨r, hr, -⟩ := h.exists_mappedRun
-    exact ⟨params, r, hr, hP params r⟩
-
-omit [Spec.PoseidonHashes] [Spec.Sha] in
-/-- A code run of outside actions only has no `initialize` instruction, so the map gives
-    nothing. -/
-theorem toSpecRunData_of_env {d : Deployment} {rent : Nat → U64} {steps : List RunStep}
-    {sₙ : State} (h : ∀ step ∈ steps, step.event = .env) : toSpecRunData d rent steps sₙ = none := by
-  unfold toSpecRunData
-  rw [List.filter_eq_nil_iff.mpr (fun st hst => by simp [RunStep.isInitialize, h st hst])]
-
-/-- `mapInv_of_runFacts` and `MapsToSpecRun.exists_mappedRun` as `run_connection` states them,
-    arguments in its order. -/
-theorem run_connection_of {d : Deployment} {rent : Nat → U64} {s₀ sₙ : State}
-    {steps : List RunStep}
-    (hpid : d.programId ≠ systemProgram)
-    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-    (hashes : HashesAgree d)
-    (everyTxAssumptions : TransactAssumptionsInRun d steps) (sameRent : SameRentInRun rent steps)
-    (hgen : Genesis d.programId s₀) (hrun : CodeRun d s₀ steps sₙ) :
-    withSyscallSpec C in
-    (match toSpecRunData d rent steps sₙ with
-      | none => NoProgramAccounts d sₙ ∧ toTxInputs steps = []
-      | some data => ∃ (params : Spec.InitParams) (specRun : SpecRun C params),
-          specRun.data = data ∧ ChainChangesAllowed d rent steps sₙ data)
-      ∨ AddressCollision d (proofsIn steps) := by
-  withSyscallSpec C
-  refine or_collision fun hc => ?_
-  rcases (mapInv_of_runFacts laws hpid hashes hgen hrun
-      (RunFacts.of_assumptions everyTxAssumptions hc) sameRent.events).2 with ⟨hn, henv⟩ | ⟨_, params, h⟩
-  · rw [toSpecRunData_of_env henv]
-    exact ⟨hn, toTxInputs_of_env henv⟩
-  · obtain ⟨r, hr, hch⟩ := h.exists_mappedRun
-    rw [hr]
-    exact ⟨params, r, rfl, hch⟩
 
 end
 
