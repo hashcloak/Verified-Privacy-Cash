@@ -219,7 +219,8 @@ structure RunCompleteHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
   /-- `params` are this deployment's, mapped (`toDeploymentData`). -/
   deployment : params.deploymentData = toDeploymentData d rent
   /-- No address collision occurs. -/
-  noCollision : ¬ AddressCollision d (fromSpecProof '' {tx | tx ∈ specRun.txs})
+  noCollision :
+    ¬ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof tx = some proof}
 
 /-- `LivenessCodeHypotheses d rent C s`: the hypotheses that G3a and G3b for the code
     (`CodeModelStatements.lean`) take about the deployment and the chain state `s`. Those about

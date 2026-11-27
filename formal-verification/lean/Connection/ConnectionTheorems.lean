@@ -30,7 +30,7 @@ rent). The code's `step` on a `transact` instruction and the spec's `transact` m
 - **Completeness (spec ⟹ code):** whenever the spec allows a spec transaction, `step` accepts
   its `transact` instruction and ends in a chain state that maps to the spec's `w'`.
   `transact_complete_except_L1_A0`; over runs, every spec run is the image of a code run under
-  the same map, with 2a at every `transact` instruction: `run_complete_except_L1_A0`.
+  the same map, checked step by step as in 1b: `run_complete_except_L1_A0`.
 
 **How this finds errors.** Each direction catches one kind of bug. Soundness fails if the code
 accepts what the spec forbids (a missing check: double spends, stolen funds). Completeness
@@ -159,51 +159,21 @@ theorem codeRun_iff_run
       CodeModel.Run d s₀ events sₙ :=
   ⟨fun ⟨_, h, he⟩ => he ▸ h.toRun, Run.toCodeRun⟩
 
-omit notSystem laws hashes [Spec.PoseidonHashes] [Spec.Sha] in
-/-- **The split is the code run, cut at its `transact` instructions.** Joined, the pieces of
-    `splitAtTransacts run` are `run`, in order, and no other step (`SplitRun.others`) is a
-    `transact` instruction. With `splitAtTransacts_unique`, this pins the split down: the
-    per-piece claims of `run_sound` and `run_complete_except_L1_A0` cover every step exactly
-    once, and a reviewer need not read `splitAtTransacts`. -/
-theorem splitAtTransacts_correct
-    (run : List RunStep) :                                 -- [input] steps of a code run
-    (splitAtTransacts run).join = run                      -- joined, the pieces are `run`, in order;
-    ∧ ∀ step ∈ (splitAtTransacts run).others,
-        step.asTransact? = none :=                         -- every `transact` instruction ends a segment
-  splitAtTransacts_correct_of run
-
-omit notSystem laws hashes [Spec.PoseidonHashes] [Spec.Sha] in
-/-- **The split is unique.** Every split of `run` with both properties of
-    `splitAtTransacts_correct` is `splitAtTransacts run`. -/
-theorem splitAtTransacts_unique
-    (run : List RunStep)                                   -- [input] steps of a code run
-    (split : SplitRun)                                     -- [input] a split of them
-    (join : split.join = run)                              -- joined, its pieces are `run`, in order,
-    (othersNotTransact : ∀ step ∈ split.others,
-      step.asTransact? = none) :                           --   and every `transact` ends a segment:
-    split = splitAtTransacts run :=                        -- it is `splitAtTransacts run`
-  splitAtTransacts_unique_of run split join othersNotTransact
-
 /-- **Every code run, mapped, is a spec run.** For a code run from genesis, one of three cases
     holds:
-    - **Not initialized:** only outside actions, and the program holds no accounts.
-    - **A spec run:** the code run is `preInit`, then its `initialize` instruction `init`, then
-      `run`, and
-      - only outside actions come before `init`, which starts a spec run from `initWorld params`
-        with `params` taken from the code (`InitializeStarts`);
-      - `run`, cut at its `transact` instructions and mapped field by field, is that spec run, so
-        every goal the spec proves of its runs holds of it, up to its last `transact`
-        instruction;
-      - every `transact` instruction satisfies the spec's `transact` from the world right before
-        it to the world right after it: 1a's claim, whose hypotheses hold there by
-        `everyTxAssumptions`, `sameRent` and the code run;
-      - every other step (`SplitRun.others`) is allowed on its own (`MappedStep.Allowed`), so
-        there is no second `initialize`.
-      The last part checks what the spec run cannot: each step on its own (the spec run sees
-      only each gap's resulting balances and config), and the steps after the last `transact`
-      instruction. The `transact` part follows from the rest, but is stated so it is proved.
-    - **A break:** an address collision among the code run's proofs. The steps before the
-      colliding proof's `transact` instruction are still covered: apply `run_sound` to them. -/
+    - **Not initialized:** the program was never initialized: only outside actions happened, and
+      the program holds no accounts.
+    - **A spec run:** the program was initialized, and the code run, mapped, is a spec run
+      `specRun` from `initWorld params`. The code run is `preInit`, then its `initialize`
+      instruction `init`, then `run`, and
+      1. before `init`, only outside actions happened;
+      2. `init` starts `specRun` as the spec says (`InitializeStarts`);
+      3. `run`, cut at its `transact` instructions (`splitAtTransacts`), is `specRun`:
+         (i) its spec transactions, worlds and changes between spec transactions are
+         `specRun`'s; (ii) every `transact` instruction satisfies the spec's `transact`, as
+         `specRun.step` requires; (iii) every other step is allowed on its own, as
+         `specRun.allowed` requires of the changes between spec transactions.
+    - **A break:** an address collision among the code run's proofs. -/
 theorem run_sound
     {s₀ sₙ : CodeModel.State}                              -- [input] genesis and the chain state reached
     {steps : List RunStep}                                 -- [input] the steps to `sₙ`
@@ -215,43 +185,65 @@ theorem run_sound
     (codeRun : CodeRun d s₀ steps sₙ) :                    -- [premise] `steps` is a code run from `s₀` to `sₙ`
                                                            --   (the Code Model's `Run`, with its states)
     withSyscallSpec C in
-    NotInitialized d steps sₙ                              -- not initialized
-    ∨ (∃ (preInit : List RunStep) (init : RunStep)         -- or, split at `initialize`,
-         (run : List RunStep) (params : Spec.InitParams)   --   some start parameters
-         (specRun : SpecRun C params),                     --   and a spec run from them:
-         steps = preInit ++ init :: run                    --   the code run is exactly `preInit`,
-                                                           --     `init`, `run`, in this order;
-         ∧ (∀ step ∈ preInit, step.event = .env)           --   only outside actions before `init`,
-         ∧ InitializeStarts d rent init params             --   which starts the spec run;
-         ∧ let split := splitAtTransacts run               --   `run`, cut at its `transact` instructions,
-           specRun.txs = split.specTxs                     --   mapped, is the spec run,
+    -- Either the program was never initialized,
+    NotInitialized d steps sₙ
+    -- or it was, and the code run, mapped, is a spec run: for some start parameters `params` and
+    -- spec run `specRun`, the code run is `preInit`, `init`, `run`, in this order, and
+    ∨ (∃ (preInit : List RunStep) (init : RunStep) (run : List RunStep)
+         (params : Spec.InitParams) (specRun : SpecRun C params),
+         steps = preInit ++ init :: run
+         -- (1) before `initialize`, only outside actions happened;
+         ∧ (∀ step ∈ preInit, step.event = .env)
+         -- (2) `initialize` starts the spec run as the spec says;
+         ∧ InitializeStarts d rent init params
+         -- (3) the rest of the code run is the spec run. `split` is `run`, cut into one segment
+         --     per `transact` instruction (`splitAtTransacts_correct` below):
+         ∧ let split := splitAtTransacts run
+           -- (i) its spec transactions `txs`, worlds `ws` and changes between spec transactions
+           --     `updatedValues` are the spec run's;
+           specRun.txs = split.specTxs
            ∧ specRun.ws = split.specWorlds d rent params
            ∧ specRun.updatedValues = split.specUpdatedValues d rent params
-           ∧ (∀ t ∈ split.transacts,                       --   each `transact` instruction satisfies
-                Spec.transact (toInputs t.tx)              --     the spec's `transact` from the world
-                  (toWorld d rent t.before)                --     right before it to the world right
-                  (toWorld d rent t.after))                --     after it (1a's claim),
-           ∧ (∀ step ∈ split.others,                       --   and every other step
-                (toMappedStep d rent step).Allowed))       --     is allowed
-    ∨ AddressCollision d (proofsIn steps) :=               -- or a break: an address collision
+           -- (ii) the spec run's `step`: every `transact` instruction satisfies the spec's
+           --      `transact`;
+           ∧ (∀ t ∈ split.transacts,
+                Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
+           -- (iii) the spec run's `allowed`: every other step is allowed.
+           ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts))
+    -- or an address collision occurred.
+    ∨ AddressCollision d (proofsIn steps) :=
   run_sound_of notSystem C laws hashes everyTxAssumptions sameRent genesis codeRun
 
-/-! ## The completeness theorems -/
+omit notSystem laws hashes [Spec.PoseidonHashes] [Spec.Sha] in
+/-- **The split is the code run, cut at its `transact` instructions.** Joined, the pieces of
+    `splitAtTransacts run` are `run`, in order, and no other step (`SplitRun.others`) is a
+    `transact` instruction. So the claims that `run_sound` and `run_complete_except_L1_A0` make
+    of `split.transacts` and `split.others` cover every step of `run` exactly once. -/
+theorem splitAtTransacts_correct
+    (run : List RunStep) :                                 -- [input] steps of a code run
+    -- joined, the pieces are `run`, in order;
+    (splitAtTransacts run).join = run
+    -- no step between the `transact` instructions is a `transact` instruction
+    ∧ ∀ step ∈ (splitAtTransacts run).others, step.asTransact? = none :=
+  splitAtTransacts_correct_of run
 
-/-! ### 2a. Completeness of the `transact` instruction: what the spec allows, the code does
+/-! ## The completeness theorems
 
-If the spec allows a spec transaction, `step` accepts its `transact` instruction and its new chain
-state maps to the spec's `transactEffects`: the code blocks nothing the spec allows. `step` is
-the whole on-chain step (Anchor's checks and `init`s, the handler, the runtime's lamport check).
-It fails exactly for findings L1 and A0 (`Findings.lean`). -/
+If the spec allows a spec transaction, the Code Model's `step` accepts its `transact` instruction,
+with the spec's result; likewise for runs. It fails exactly for findings L1 and A0
+(`Findings.lean`). -/
+
+/-! ### 2a. Completeness of the `transact` instruction: what the spec allows, the code does -/
 
 /-- **Every spec transaction the spec allows, the code accepts as a `transact` instruction, with
-    the spec's result, except in the cases of findings L1 and A0.** If a code run from genesis has
-    initialized the program and reached `oldState`, and the spec allows the spec transaction in
-    `toWorld oldState` (`SpecAllows`), then `step` accepts the `transact` instruction, and its new
-    chain state `newState` maps to the spec's world after the spec transaction
-    (`toWorld newState = Spec.transactEffects …`). Or an address collision occurs
-    (`AddressCollision`). Excluded, as it fails there:
+    the spec's result, except for findings L1 and A0.** Suppose that
+    - a code run from genesis reached `oldState` and initialized the program,
+    - `tx` lists the right accounts (`AccountsListed`), and
+    - the spec allows the spec transaction `toInputs tx` in `toWorld oldState` (`SpecAllows`).
+    Then the Code Model's `step` accepts `tx` in `oldState`, and its new chain state `newState`
+    maps to the spec's world after the spec transaction (`TransactComplete`:
+    `toWorld newState = Spec.transactEffects (toInputs tx) (toWorld oldState)`). Or an address
+    collision occurs (`AddressCollision`). Excluded, as it fails there:
     - **L1:** a zero external amount (an internal transfer);
     - **A0:** `proof_a` is the 64 zero bytes. -/
 theorem transact_complete_except_L1_A0
@@ -274,37 +266,39 @@ theorem transact_complete_except_L1_A0
                                                            --   instruction's account slots
     (notL1 : tx.args.extAmount.val ≠ 0)                    -- [finding L1] excluded
     (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) : -- [finding A0] excluded
+    -- If the spec allows this spec transaction,
     SpecAllows C rent oldState tx →
       withSyscallSpec C in
-      TransactComplete d rent tx sysvarRent oldState       -- 2a's claim: `step` accepts, and ends in the
-                                                           --   spec's world (`ConnectionVocabulary.lean`)
-      ∨ AddressCollision d {tx.args.proof} :=              -- or a break: an address collision
+      -- then the Code Model's `step` accepts the `transact` instruction, and the old and new
+      -- chain states map to the spec's old and new world,
+      TransactComplete d rent tx sysvarRent oldState
+      -- or an address collision occurred.
+      ∨ AddressCollision d {tx.args.proof} :=
   transact_complete_of notSystem C laws hashes crypto runtime pdas sameRent signerPlain
     initialized reachable accounts notL1 notA0
 
-/-! ### 2b. Completeness over runs: every spec run is a code run
-
-A spec run is rebuilt as a code run: `initialize`, then for each spec transaction the changes
-before it (outside actions, admin instructions) and its `transact` instruction (2a). The code
-run's signers are plain and only the program creates accounts at its addresses, so
-`SignerIsPlain` and `PdasOnlyByProgram` are not needed. `SpecRun C params`: a spec run from
-`initWorld params`, with the syscalls' groups and pairing and the program's key. -/
+/-! ### 2b. Completeness over runs: every spec run is a code run -/
 
 /-- **Every spec run is a code run, except for spec transactions of findings L1 and A0.** For
-    every spec run `specRun` of this deployment, one of two cases holds:
-    - **A code run:** some code run from genesis is `preInit`, then its `initialize`
-      instruction `init`, then `run`, and
-      - only outside actions come before `init`, which starts the spec run
-        (`InitializeStarts`);
-      - `run`, cut and mapped as in §1b, is `specRun` up to its last spec transaction (a spec
-        run has no rule past it);
-      - at every `transact` instruction, the spec allows it in the world right before it and
-        the world right after it is the spec's (`transactEffects`): 2a's premise and claim.
-        Unlike in §1b, this does not follow from the rest, which fixes only the balances and
-        config before each spec transaction.
+    every spec run `specRun` from `initWorld params` of this deployment (`SpecRun C params`, with
+    the syscalls' groups and pairing and the program's key), one of two cases holds:
+    - **A code run:** some code run from genesis, mapped, is `specRun`. It is built as
+      `initialize`, then for each spec transaction the changes before it (outside actions,
+      admin instructions) and its `transact` instruction. The code run is `preInit`, then its
+      `initialize` instruction `init`, then `run`, and
+      1. before `init`, only outside actions happened;
+      2. `init` starts `specRun` as the spec says (`InitializeStarts`);
+      3. `run`, cut at its `transact` instructions (`splitAtTransacts`), is `specRun`:
+         (i) its spec transactions, and its worlds and changes between spec transactions up to
+         the last spec transaction (a spec run has no rule past it), are `specRun`'s; (ii) every
+         `transact` instruction satisfies the spec's `transact`, as `specRun.step` requires;
+         (iii) every other step is allowed on its own, as `specRun.allowed` requires of the
+         changes between spec transactions.
     - **A break:** an address collision within one of `specRun`'s spec transactions (across
       them, the spec already rejects a nullifier account at an existing address).
-    Excluded, as it fails there (`Findings.lean`):
+    The code run's signers are plain, and only the program creates accounts at its addresses, so
+    2a's `SignerIsPlain` and `PdasOnlyByProgram` are not needed. Excluded, as it fails there
+    (`Findings.lean`):
     - **L1:** a zero external amount (an internal transfer);
     - **A0:** `proof_a` is the 64 zero bytes. -/
 theorem run_complete_except_L1_A0
@@ -318,24 +312,36 @@ theorem run_complete_except_L1_A0
     (notA0 : ∀ tx ∈ specRun.txs,
       tx.π.A ≠ List.replicate 64 0) :                      -- [finding A0] excluded
     withSyscallSpec C in
-    (∃ (s₀ : CodeModel.State) (steps : List RunStep)       -- some code run
-       (sₙ : CodeModel.State) (preInit : List RunStep) (init : RunStep) (run : List RunStep),
-       CodeModel.Genesis d.programId s₀ ∧ CodeRun d s₀ steps sₙ --   from genesis,
-       ∧ steps = preInit ++ init :: run                    --   exactly `preInit`, `init`, `run`, in this order;
-       ∧ (∀ step ∈ preInit, step.event = .env)             --   only outside actions before `init`,
-       ∧ InitializeStarts d rent init params               --   which starts the spec run;
-       ∧ let split := splitAtTransacts run                 --   `run`, cut at its `transact` instructions,
-         specRun.txs = split.specTxs                       --   mapped, is `specRun`,
+    -- Either some code run from genesis, mapped, is the spec run: for some genesis `s₀`, steps
+    -- `steps` and final chain state `sₙ`,
+    (∃ (s₀ : CodeModel.State) (steps : List RunStep) (sₙ : CodeModel.State)
+       (preInit : List RunStep) (init : RunStep) (run : List RunStep),
+       -- `steps` is a code run from genesis `s₀` to `sₙ`, and is `preInit`, `init`, `run`, in
+       -- this order;
+       CodeModel.Genesis d.programId s₀ ∧ CodeRun d s₀ steps sₙ
+       ∧ steps = preInit ++ init :: run
+       -- (1) before `initialize`, only outside actions happened;
+       ∧ (∀ step ∈ preInit, step.event = .env)
+       -- (2) `initialize` starts the spec run as the spec says;
+       ∧ InitializeStarts d rent init params
+       -- (3) the rest of the code run is the spec run. `split` is `run`, cut into one segment
+       --     per `transact` instruction (`splitAtTransacts_correct`):
+       ∧ let split := splitAtTransacts run
+         -- (i) its spec transactions `txs` are the spec run's, and so are its worlds `ws` and
+         --     changes between spec transactions `updatedValues`, up to the last spec
+         --     transaction;
+         specRun.txs = split.specTxs
          ∧ (∀ j ≤ specRun.txs.length, specRun.ws j = split.specWorlds d rent params j)
          ∧ (∀ j < specRun.txs.length,
              specRun.updatedValues j = split.specUpdatedValues d rent params j)
-         ∧ (∀ t ∈ split.transacts,                         --   and at each `transact` instruction:
-              SpecAllows C rent t.before t.tx              --     2a's premise,
-              ∧ toWorld d rent t.after                     --     and 2a's claim: the world right after
-                  = Spec.transactEffects (toInputs t.tx)   --     it is the spec's world after it
-                      (toWorld d rent t.before)))
-    ∨ AddressCollision d (fromSpecProof '' {tx | tx ∈ specRun.txs}) :=
-                                                           -- or a break: an address collision
+         -- (ii) the spec run's `step`: every `transact` instruction satisfies the spec's
+         --      `transact`;
+         ∧ (∀ t ∈ split.transacts,
+              Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
+         -- (iii) the spec run's `allowed`: every other step is allowed.
+         ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts))
+    -- or an address collision occurred.
+    ∨ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof tx = some proof} :=
   or_collision
     (run_complete_of notSystem C laws hashes crypto runtime specRun deployment notL1 notA0)
 

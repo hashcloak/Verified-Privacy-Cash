@@ -24,11 +24,11 @@ theorem bytesToArray_toBytes {n : Usize} (a : Std.Array U8 n) : bytesToArray n (
 abbrev depInputs : Spec.TxInputs := toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩
 
 /-- The deposit's addresses, as the code transaction built from the spec's inputs, are distinct. -/
-theorem depInputs_distinct : TransactAddressesDistinct toyD (fromSpecProof depInputs) := by
-  have h0 : (fromSpecProof depInputs).input_nullifiers.val[0]! = depProof.input_nullifiers.val[0]! := by
+theorem depInputs_distinct : TransactAddressesDistinct toyD (fromSpecProofOrZero depInputs) := by
+  have h0 : (fromSpecProofOrZero depInputs).input_nullifiers.val[0]! = depProof.input_nullifiers.val[0]! := by
     show bytesToArray 32#usize (toBytes depProof.input_nullifiers.val[0]!.val) = _
     exact bytesToArray_toBytes _
-  have h1 : (fromSpecProof depInputs).input_nullifiers.val[1]! = depProof.input_nullifiers.val[1]! := by
+  have h1 : (fromSpecProofOrZero depInputs).input_nullifiers.val[1]! = depProof.input_nullifiers.val[1]! := by
     show bytesToArray 32#usize (toBytes depProof.input_nullifiers.val[1]!.val) = _
     exact bytesToArray_toBytes _
   unfold TransactAddressesDistinct transactSeeds
@@ -43,7 +43,7 @@ theorem toy_run_complete_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
       ∧ params.deploymentData = toDeploymentData toyD toyRent
       ∧ (∀ tx ∈ r.txs, tx.extAmt ≠ 0)
       ∧ (∀ tx ∈ r.txs, tx.π.A ≠ List.replicate 64 0)
-      ∧ ¬ AddressCollision toyD (fromSpecProof '' {tx | tx ∈ r.txs})
+      ∧ ¬ AddressCollision toyD {proof | ∃ tx ∈ r.txs, fromSpecProof tx = some proof}
       ∧ r.txs = [depInputs] := by
   obtain ⟨s₁, s₂, e₂, h1, -, hpid, h2, -, depAssumptions, depAddressesDiffer, -⟩ := toy_run
   have hpath : CodeRun toyD toyS0 [⟨toyS0, .program toyTx (.initialize toyInitA) [], s₁⟩,
@@ -84,9 +84,15 @@ theorem toy_run_complete_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     apply alpha_ne_zeros
     apply toBytes_inj
     exact e.trans (by simp [toBytes])
-  · rintro (hf | ⟨_, ⟨tx, h, rfl⟩, hc⟩)
+  · rintro (hf | ⟨p, ⟨tx, h, hp⟩, hc⟩)
     · exact noCollision_of_distinct toy_fixed_addresses hf
-    · rw [hj tx h] at hc
+    · -- the deposit's proof, read as the code's, is `fromSpecProofOrZero depInputs`
+      have h0 : 0 < r.txs.length := by simp [hr]
+      have heq : fromSpecProof r.txs[0] = some (fromSpecProofOrZero r.txs[0]) :=
+        fromSpecProof_eq_some (d := toyD) toyC (by exact (r.step 0 h0).1)
+      rw [hj _ (List.getElem_mem h0)] at heq
+      rw [hj tx h, heq] at hp
+      obtain rfl := Option.some.inj hp
       exact noCollision_of_distinct depInputs_distinct hc
 
 end Connection.Toy

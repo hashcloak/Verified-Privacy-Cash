@@ -3,8 +3,8 @@ open Aeneas Aeneas.Std
 
 /-! # Connection vocabulary: the definitions the connection's statements use
 
-REVIEW SURFACE. Everything the statements use that is not a map (`Mapping.lean`): what a code
-run is, facts about the chain, and the conclusions the connection theorems claim. -/
+REVIEW SURFACE. This file defines code runs, facts about the chain, and the claims and premises
+the connection theorems state in terms of the spec. -/
 
 namespace Connection
 
@@ -68,7 +68,8 @@ def Accepts (d : CodeModel.Deployment) (s : CodeModel.State) (txEnv : CodeModel.
 /-! ## The spec's rule for one step
 
 What the spec allows of one step of a code run, mapped (`MappedStep`): `initialize` starts the
-spec run (`Starts`), and every later step is allowed (`Allowed`). -/
+spec run (`InitializeStarts`), and every later step other than a spec transaction is allowed
+between spec transactions (`AllowedBetweenTransacts`). -/
 
 section
 variable [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
@@ -83,70 +84,54 @@ def AllowedChange (w : Spec.World) (adminChanges : List Spec.AdminChange) (w' : 
   let b : Spec.UpdatedValuesBetweenTransacts := ⟨w'.balances, w'.state.config, adminChanges⟩
   b.Allowed w ∧ w' = w.withUpdatedValues b
 
-/-- `st.Allowed`: the spec allows the mapped step `st` within a spec run, after its start:
-    - a spec transaction: the spec's `transact` between the worlds right before and right after
-      it;
+/-- `st.AllowedBetweenTransacts`: the spec allows the mapped step `st` between two spec
+    transactions, or after the last one:
     - an admin change or an outside action: an allowed change (`AllowedChange`) with exactly
       that admin change, or none;
-    - `initialize`: never (`initialize` only starts a spec run, `Starts`). -/
-def MappedStep.Allowed : MappedStep → Prop
-  | ⟨w, .tx inputs, w'⟩ => Spec.transact inputs w w'
+    - `initialize`: never, as the spec run has already started (`InitializeStarts`);
+    - a spec transaction: never, as it is not a step between spec transactions. -/
+def MappedStep.AllowedBetweenTransacts : MappedStep → Prop
   | ⟨w, .admin change, w'⟩ => AllowedChange w [change] w'
   | ⟨w, .outside, w'⟩ => AllowedChange w [] w'
   | ⟨_, .initialize .., _⟩ => False
+  | ⟨_, .tx _, _⟩ => False
 
-/-- `st.Starts params`: the mapped step `st` starts a spec run from `initWorld params`, and fixes
-    the fields of `params` that come from it:
-    - `kind`: `st` is `initialize`, by `params.initializer`, signed by `params.signers`;
-    - `balances`: `params.balances` are the balances right after `st`, except at the three
-      accounts `initialize` creates, where `initWorld` sets the rent and never reads them;
-    - `start`: the world right after `st` is `initWorld params` up to an allowed change with no
-      admin changes (`[]`; balances may still change). So the tree is empty, there are no
-      nullifier accounts, the config is `params.cfg`, and the three new accounts hold at least
-      their rent.
-    The other fields of `params` are the deployment's (`InitializeStarts.deployment`). -/
-structure MappedStep.Starts (st : MappedStep) (params : Spec.InitParams) : Prop where
-  /-- `initialize`, by `params.initializer`, signed by `params.signers`. -/
-  kind : st.kind = .initialize params.initializer params.signers
-  /-- Every balance right after it, except at the three accounts `initialize` creates. -/
-  balances : ∀ x, x ≠ params.pool → x ≠ params.treeAccount → x ≠ params.configAccount →
-    params.balances x = st.after.balances x
-  /-- The world right after it follows `initWorld params` by an allowed change, with no admin
-      changes. -/
-  start : AllowedChange (Spec.initWorld params) [] st.after
+/-! ## One `transact` instruction: the code's result compared with the spec
 
-/-! ## One `transact` instruction: the claims of 1a and 2a
+Both definitions run the Code Model's `step` on a `transact` instruction and compare the result
+with the spec. They differ in what they require:
+- `TransactSound`: if codemodel's `step` accepts, the spec's `transact` holds (its preconditions and its
+  effects); if `step` rejects, nothing is required.
+- `TransactComplete`: codemodel's `step` accepts, with the spec's effects (`transactEffects`). The spec's
+  preconditions are not part of it: completeness assumes them (`SpecAllows`).
+`transact_sound` and `transact_complete_except_L1_A0` claim them. -/
 
-`transact_sound` (1a) and `transact_complete_except_L1_A0` (2a) claim these of one `transact`
-instruction. `run_sound` (1b) and `run_complete_except_L1_A0` (2b) claim them of every
-`transact` instruction of a code run, written out with the chain state right after it, which the
-code run records as `step`'s result. -/
-
-/-- `TransactSound d rent tx sysvarRent oldState`: 1a's claim for the `transact` instruction `tx`
-    in the chain state `oldState`, with the `Rent` sysvar `sysvarRent`. It runs `step`:
-    - if `step` accepts, with new chain state `newState`, the spec's `transact` holds for
-      `toInputs tx` from `toWorld oldState` to `toWorld newState`;
-    - if `step` rejects, nothing is claimed: that is completeness (2a), which fails only for
-      findings L1 and A0.
-    `newState` is not an argument: it is what `step` returns. -/
+/-- `TransactSound d rent tx sysvarRent oldState`: if the Code Model's `step` accepts `tx` in
+    `oldState`, the spec's `transact` holds for it, mapped. -/
 def TransactSound (d : CodeModel.Deployment) (rent : Nat → U64) (tx : TransactTx)
     (sysvarRent : Option (Nat → U64)) (oldState : CodeModel.State) : Prop :=
+  -- Run the Code Model's `step` on `tx` in `oldState`.
   match CodeModel.step d oldState (tx.env sysvarRent) tx.instruction with
-  | .ok (newState, _logs) =>                              -- `step` accepts, with new state `newState`:
-      Spec.transact (toInputs tx)                         --   the spec's `transact` holds
-        (toWorld d rent oldState) (toWorld d rent newState)
-  | .error _ => True                                      -- `step` rejects: no claim
+  -- If it accepts, with new chain state `newState`: the spec's `transact` holds for `tx`,
+  -- mapped, from `oldState` to `newState`, mapped.
+  | .ok (newState, _logs) =>
+      Spec.transact (toInputs tx) (toWorld d rent oldState) (toWorld d rent newState)
+  -- If it rejects: nothing is required.
+  | .error _ => True
 
-/-- `TransactComplete d rent tx sysvarRent oldState`: 2a's claim for the `transact` instruction
-    `tx`, given the `Rent` sysvar `sysvarRent`, in the chain state `oldState`: `step` accepts it,
-    and the world right after it, mapped, is the spec's world after it (`transactEffects`). -/
+/-- `TransactComplete d rent tx sysvarRent oldState`: the Code Model's `step` accepts `tx` in
+    `oldState`, and its new chain state, mapped, is the spec's world after it
+    (`transactEffects`). -/
 def TransactComplete (d : CodeModel.Deployment) (rent : Nat → U64) (tx : TransactTx)
     (sysvarRent : Option (Nat → U64)) (oldState : CodeModel.State) : Prop :=
+  -- Run the Code Model's `step` on `tx` in `oldState`.
   match CodeModel.step d oldState (tx.env sysvarRent) tx.instruction with
-  | .ok (newState, _logs) =>                              -- `step` accepts, with new state `newState`,
-      toWorld d rent newState                             --   which maps to the spec's world after `tx`
-        = Spec.transactEffects (toInputs tx) (toWorld d rent oldState)
-  | .error _ => False                                     -- `step` rejects: never
+  -- If it accepts, with new chain state `newState`: `newState`, mapped, is the spec's world after
+  -- `tx`, mapped, from `oldState`, mapped.
+  | .ok (newState, _logs) =>
+      toWorld d rent newState = Spec.transactEffects (toInputs tx) (toWorld d rent oldState)
+  -- If it rejects: this never holds, as `step` must accept.
+  | .error _ => False
 
 /-! ## A code run, step by step
 
@@ -164,17 +149,28 @@ structure NotInitialized (d : CodeModel.Deployment) (steps : List RunStep)
   noAccounts : NoProgramAccounts d sₙ
 
 /-- `InitializeStarts d rent init params`: the `initialize` instruction `init` starts a spec run
-    from `initWorld params`, with this deployment's parameters. -/
+    from `initWorld params`, mapped (`toMappedStep`). -/
 structure InitializeStarts (d : CodeModel.Deployment) (rent : Nat → U64) (init : RunStep)
     (params : Spec.InitParams) : Prop where
   /-- `params` are this deployment's. -/
   deployment : params.deploymentData = toDeploymentData d rent
-  /-- `init` starts the spec run from `initWorld params`. -/
-  starts : (toMappedStep d rent init).Starts params
+  /-- `init` is `initialize`, by `params.initializer`, signed by `params.signers`. -/
+  kind : (toMappedStep d rent init).kind = .initialize params.initializer params.signers
+  /-- `params.balances` match the balances right after `init`, except at the three accounts
+      `initialize` creates (the pool, the tree's account and the config's account).
+      `initWorld` sets these three balances to their rents and ignores `params.balances` there;
+      `start` checks them instead. -/
+  balances : ∀ x, x ≠ params.pool → x ≠ params.treeAccount → x ≠ params.configAccount →
+    params.balances x = (toMappedStep d rent init).after.balances x
+  /-- The world right after `init` is `initWorld params`, up to a change of balances that an
+      outside action could make (`AllowedChange`, with no admin changes). SOL may already sit
+      at the three addresses `initialize` creates: `initWorld` gives each exactly its rent,
+      while the code keeps what was already there. -/
+  start : AllowedChange (Spec.initWorld params) [] (toMappedStep d rent init).after
 
-/-- `specRun.IsSpecRunOf d rent steps`: `specRun` is the code run `steps`, mapped, as `run_sound`
-    states it (the split at `initialize`, `InitializeStarts`, and the three map equations). Used by
-    the `_code` goals and non-vacuity. -/
+/-- `specRun.IsSpecRunOf d rent steps`: `specRun` is the code run `steps`, mapped: parts (1),
+    (2) and (3)(i) of `run_sound`'s spec-run case. It names the spec run that the `_code` goals
+    and the non-vacuity statements talk about. -/
 def _root_.Spec.Run.IsSpecRunOf {params : Spec.InitParams}
     (specRun : Spec.Run (Spec.initWorld params)) (d : CodeModel.Deployment) (rent : Nat → U64)
     (steps : List RunStep) : Prop :=

@@ -16,15 +16,35 @@ namespace Connection
 
 /-! ## Spec transactions as code transactions -/
 
+/-- `bytesToArray n bs`: `toArray n bs`, or the all-zero array if `bs` does not have exactly `n`
+    bytes. -/
+def bytesToArray (n : Usize) (bs : Spec.Bytes) : Std.Array U8 n :=
+  (toArray n bs).getD (Std.Array.repeat n 0#u8)
+
+/-- `fromSpecProofOrZero inputs`: `fromSpecProof inputs` with all-zero arrays for bytes of the
+    wrong length, so that every spec transaction gives a code proof. Equal to `fromSpecProof`
+    under the spec's preconditions (`fromSpecProof_eq_some`). -/
+def fromSpecProofOrZero (inputs : Spec.TxInputs) : CodeModel.Proof where
+  proof_a := bytesToArray 64#usize inputs.π.A
+  proof_b := bytesToArray 128#usize inputs.π.B
+  proof_c := bytesToArray 64#usize inputs.π.C
+  root := bytesToArray 32#usize (inputs.pubInputBytes 0)
+  public_amount := bytesToArray 32#usize (inputs.pubInputBytes 1)
+  ext_data_hash := bytesToArray 32#usize (inputs.pubInputBytes 2)
+  input_nullifiers := Std.Array.make 2#usize
+    [bytesToArray 32#usize (inputs.pubInputBytes 3), bytesToArray 32#usize (inputs.pubInputBytes 4)]
+  output_commitments := Std.Array.make 2#usize
+    [bytesToArray 32#usize (inputs.pubInputBytes 5), bytesToArray 32#usize (inputs.pubInputBytes 6)]
+
 /-- `fromSpecAccounts d inputs`: the accounts the code transaction lists: the tree, pool and
     config, the four nullifier addresses (as Anchor requires), and the spec's signer, recipient
     and fee recipient. -/
 def fromSpecAccounts (d : Deployment) (inputs : Spec.TxInputs) : TransactAccounts where
   treeAccount := d.treeAddress
-  nullifier0 := d.pda (nullifier0Seeds (fromSpecProof inputs).input_nullifiers.val[0]!)
-  nullifier1 := d.pda (nullifier1Seeds (fromSpecProof inputs).input_nullifiers.val[1]!)
-  nullifier2 := d.pda (nullifier0Seeds (fromSpecProof inputs).input_nullifiers.val[1]!)
-  nullifier3 := d.pda (nullifier1Seeds (fromSpecProof inputs).input_nullifiers.val[0]!)
+  nullifier0 := d.pda (nullifier0Seeds (fromSpecProofOrZero inputs).input_nullifiers.val[0]!)
+  nullifier1 := d.pda (nullifier1Seeds (fromSpecProofOrZero inputs).input_nullifiers.val[1]!)
+  nullifier2 := d.pda (nullifier0Seeds (fromSpecProofOrZero inputs).input_nullifiers.val[1]!)
+  nullifier3 := d.pda (nullifier1Seeds (fromSpecProofOrZero inputs).input_nullifiers.val[0]!)
   treeTokenAccount := d.poolAddress
   globalConfig := d.configAddress
   recipient := fromPubkey inputs.A
@@ -35,7 +55,7 @@ def fromSpecAccounts (d : Deployment) (inputs : Spec.TxInputs) : TransactAccount
 /-- `fromSpecTransact d inputs`: the code's `transact` for a spec transaction, with the external
     amount as an `i64` and the fee as a `u64`. -/
 def fromSpecTransact (d : Deployment) (inputs : Spec.TxInputs) : Instruction :=
-  .transact (fromSpecAccounts d inputs) (fromSpecProof inputs) ⟨BitVec.ofInt 64 inputs.extAmt⟩
+  .transact (fromSpecAccounts d inputs) (fromSpecProofOrZero inputs) ⟨BitVec.ofInt 64 inputs.extAmt⟩
     ⟨BitVec.ofNat 64 inputs.f⟩ (toSlice inputs.encOut0) (toSlice inputs.encOut1)
 
 /-! ## The code's `initialize` returns -/
@@ -702,29 +722,29 @@ theorem toInputs_fromSpec (d : Deployment) (hu : Usize.max = 2^64 - 1) (inputs :
     (hA : inputs.π.A.length = 64) (hB : inputs.π.B.length = 128) (hC : inputs.π.C.length = 64)
     (hrange : Spec.amountsInRange inputs.extAmt inputs.f) (hout : Spec.encOutsFit inputs)
     (hmint : inputs.mintAddr = toPubkey zkcash_core.transact.SOL_ADDRESS) :
-    toInputs ⟨⟨inputs.signers.map fromPubkey⟩, fromSpecAccounts d inputs, ⟨fromSpecProof inputs,
+    toInputs ⟨⟨inputs.signers.map fromPubkey⟩, fromSpecAccounts d inputs, ⟨fromSpecProofOrZero inputs,
       ⟨BitVec.ofInt 64 inputs.extAmt⟩, ⟨BitVec.ofNat 64 inputs.f⟩, toSlice inputs.encOut0,
       toSlice inputs.encOut1⟩⟩ = inputs := by
-  have hp : ∀ i : Fin 7, toBytes ((publicInputs (fromSpecProof inputs))[i.val]!).val =
+  have hp : ∀ i : Fin 7, toBytes ((publicInputs (fromSpecProofOrZero inputs))[i.val]!).val =
       inputs.pubInputBytes i ∧
-      toF ((publicInputs (fromSpecProof inputs))[i.val]!) = Spec.Groth16.toVector inputs.pubInputs i := by
+      toF ((publicInputs (fromSpecProofOrZero inputs))[i.val]!) = Spec.Groth16.toVector inputs.pubInputs i := by
     intro i
     have := bytesToArray_canonical (hcan i)
-    fin_cases i <;> simpa [publicInputs, fromSpecProof] using this
+    fin_cases i <;> simpa [publicInputs, fromSpecProofOrZero] using this
   obtain ⟨-, h0⟩ := hp 0; obtain ⟨-, h1⟩ := hp 1; obtain ⟨-, h2⟩ := hp 2; obtain ⟨-, h3⟩ := hp 3
   obtain ⟨-, h4⟩ := hp 4; obtain ⟨-, h5⟩ := hp 5; obtain ⟨-, h6⟩ := hp 6
   obtain ⟨r1, r2, r3⟩ := hrange
   obtain ⟨o1, o2⟩ := hout
   rcases inputs with ⟨R, pubAmt, extDataHash, k0, k1, outC0, outC1, extAmt, f, s, signers, A, t,
     encOut0, encOut1, ⟨πA, πB, πC⟩, mintAddr, pib⟩
-  simp only [publicInputs, fromSpecProof] at h0 h1 h2 h3 h4 h5 h6
+  simp only [publicInputs, fromSpecProofOrZero] at h0 h1 h2 h3 h4 h5 h6
   simp only at o1 o2 r1 r2 r3
   simp only [toInputs, Spec.TxInputs.mk.injEq]
   refine ⟨h0, h1, h2, h3, h4, h5, h6, i64_ofInt_val r1 r2, u64_ofNat_val r3,
     toPubkey_fromPubkey _, signers_roundtrip _, toPubkey_fromPubkey _, toPubkey_fromPubkey _,
     toBytes_toSlice _ (by rw [hu]; omega), toBytes_toSlice _ (by rw [hu]; omega), ?_,
     hmint.symm, ?_⟩
-  · simp only [fromSpecProof]
+  · simp only [fromSpecProofOrZero]
     rw [toBytes_bytesToArray hA, toBytes_bytesToArray hB, toBytes_bytesToArray hC]
   · funext i
     exact (hp i).1
@@ -803,6 +823,32 @@ theorem proofBytes_lengths {d : Deployment} (C : AltBn128Contracts d.crypto.altB
     exact ⟨toArray_some_length hx, toArray_some_length hy, toArray_some_length hz⟩
   · cases h
 
+omit [Spec.PoseidonHashes] [Spec.Sha] in
+/-- Bytes of the right length convert. -/
+theorem toArray_of_length {n : Usize} {bs : Spec.Bytes} (h : bs.length = n.val) :
+    toArray n bs = some (bytesToArray n bs) := by
+  obtain ⟨a, ha⟩ : ∃ a, toArray n bs = some a := by
+    unfold toArray; rw [dif_pos h]; exact ⟨_, rfl⟩
+  simp [bytesToArray, ha]
+
+omit [Spec.PoseidonHashes] in
+/-- Under the spec's preconditions, `fromSpecProof` gives a proof: `fromSpecProofOrZero`. -/
+theorem fromSpecProof_eq_some {d : Deployment} (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT)
+    {inputs : Spec.TxInputs} {w : Spec.World}
+    (hpre : withSyscallSpec C in Spec.transactPreconditions inputs w) :
+    fromSpecProof inputs = some (fromSpecProofOrZero inputs) := by
+  withSyscallSpec C
+  obtain ⟨π, hdec, -⟩ := hpre.validZKP
+  obtain ⟨lA, lB, lC⟩ := proofBytes_lengths C _ π hdec
+  have hl : ∀ i, (inputs.pubInputBytes i).length = (32#usize : Usize).val :=
+    fun i => (hpre.canonicalInputs i).1
+  simp only [fromSpecProof, toArray_of_length (n := 64#usize) lA, toArray_of_length (n := 128#usize) lB,
+    toArray_of_length (n := 64#usize) lC,
+    toArray_of_length (hl 0), toArray_of_length (hl 1), toArray_of_length (hl 2),
+    toArray_of_length (hl 3), toArray_of_length (hl 4), toArray_of_length (hl 5),
+    toArray_of_length (hl 6), Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+  rfl
+
 /-- **One spec transaction inside a run.** From a tidy state a code run from genesis reached,
     a transaction the spec allows (not of findings L1 or A0, and without an address collision) is
     accepted as `fromSpecTransact`, and leads to exactly the spec's `transactEffects`. -/
@@ -815,7 +861,7 @@ theorem transact_run_step {d : Deployment} {rent : Nat → U64} {s₀ s : State}
     (hpre : withSyscallSpec C in
       Spec.transactPreconditions inputs (toWorld d rent s))
     (notL1 : inputs.extAmt ≠ 0) (notA0 : inputs.π.A ≠ List.replicate 64 0)
-    (nocol : ¬ AddressCollision d {fromSpecProof inputs}) :
+    (nocol : ¬ AddressCollision d {fromSpecProofOrZero inputs}) :
     ∃ s' em, step d s (txWith rent (inputs.signers.map fromPubkey)) (fromSpecTransact d inputs) =
         .ok (s', em) ∧
       (withSyscallSpec C in
@@ -823,7 +869,7 @@ theorem transact_run_step {d : Deployment} {rent : Nat → U64} {s₀ s : State}
   withSyscallSpec C
   set tx := txWith rent (inputs.signers.map fromPubkey) with htx
   set a := fromSpecAccounts d inputs with ha
-  set proof := fromSpecProof inputs with hproof
+  set proof := fromSpecProofOrZero inputs with hproof
   set ext : I64 := ⟨BitVec.ofInt 64 inputs.extAmt⟩ with hext
   set fee : U64 := ⟨BitVec.ofNat 64 inputs.f⟩ with hfee
   have wf := wf_reachable hgen hrun hpid hashes
@@ -967,13 +1013,14 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
     (notA0 : withSyscallSpec C in
       ∀ j (h : j < r.txs.length), r.txs[j].π.A ≠ List.replicate 64 0)
     (nocol : withSyscallSpec C in
-      ∀ j (h : j < r.txs.length), ¬ AddressCollision d {fromSpecProof r.txs[j]}) :
+      ∀ j (h : j < r.txs.length), ¬ AddressCollision d {fromSpecProofOrZero r.txs[j]}) :
     withSyscallSpec C in
     ∃ sGenesis steps s, Genesis d.programId sGenesis ∧ CodeRun d sGenesis steps s ∧
       MapsToSpecRun d rent steps s params ∧ r.txs = toTxInputs steps ∧
       (∀ j ≤ r.txs.length, r.ws j = worldAfterTransacts d rent (Spec.initWorld params) steps j) ∧
       (∀ j < r.txs.length, r.updatedValues j = ⟨(worldBeforeTransact d rent steps s j).balances,
-        (worldBeforeTransact d rent steps s j).state.config, adminChangesBefore d steps j⟩) := by
+        (worldBeforeTransact d rent steps s j).state.config, adminChangesBefore d steps j⟩) ∧
+      (∀ x ∈ steps, x.isInitialize = true → Initialized d x.after) := by
   withSyscallSpec C
   set s₀ := genesisFor d rent params.balances with hs₀
   obtain ⟨hgen, s₁, hinit, hw₁, tidy₁, hi₁⟩ := init_complete hpid hashes runtime.rentPositive hdist dep
@@ -986,13 +1033,15 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
       adminChangesBefore d steps k = [] ∧
       (∀ j ≤ k, worldAfterTransacts d rent (Spec.initWorld params) steps j = r.ws j) ∧
       (∀ j < k, r.updatedValues j = ⟨(worldBeforeTransact d rent steps s j).balances,
-        (worldBeforeTransact d rent steps s j).state.config, adminChangesBefore d steps j⟩) := by
+        (worldBeforeTransact d rent steps s j).state.config, adminChangesBefore d steps j⟩) ∧
+      (∀ x ∈ steps, x.isInitialize = true → Initialized d x.after) := by
     intro k
     induction k with
     | zero =>
       intro _
       refine ⟨_, s₁, hp₁, tidy₁, hi₁, by rw [hw₁, r.start], rfl, ⟨dep, rfl, ?_, ?_, ?_, ⟨[], ⟨s₀, .program (txWith rent (List.map fromPubkey params.signers)) (.initialize (initAccounts d (fromPubkey params.initializer))) [], s₁⟩, [], rfl, by simp, rfl, by simp⟩⟩, rfl, rfl,
-        ?_, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
+        ?_, fun j hj => absurd hj (Nat.not_lt_zero _), fun x hx _ => by
+          obtain rfl := List.mem_singleton.mp hx; exact hi₁⟩
       · intro st hst txEnv a em he
         obtain rfl := List.mem_singleton.mp hst
         simp only [Event.program.injEq, Instruction.initialize.injEq] at he
@@ -1021,7 +1070,7 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
     | succ k ih =>
       intro hk
       have hk' : k < r.txs.length := by omega
-      obtain ⟨steps, s, hp, tidy, hi, hw, hrt, hmap, hlenT, hadm0, hworlds, hchanges⟩ := ih (by omega)
+      obtain ⟨steps, s, hp, tidy, hi, hw, hrt, hmap, hlenT, hadm0, hworlds, hchanges, hinitd⟩ := ih (by omega)
       have hrun : Run d s₀ (eventsOf steps) s := hp.toRun
       -- the admin changes
       have hc : (toWorld d rent s).state.config = (r.ws k).state.config := by rw [hw]
@@ -1093,7 +1142,7 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
         rw [toTxInputs_length, List.length_eq_zero_iff]
         exact List.filter_eq_nil_iff.mpr (fun x hx => by simp [(hnoA x hx).1]))
       refine ⟨steps ++ (stA ++ [⟨sA, .env, sE⟩]) ++ [_], s', (hp.append (hpA.append hpE)).append hp',
-        tidy', ?_, hws, ?_, h2, ?_, ?_, ?_, ?_⟩
+        tidy', ?_, hws, ?_, h2, ?_, ?_, ?_, ?_, ?_⟩
       · exact transact_initialized (wf_reachable hgen hrunE hpid hashes) hiE hstep
       · -- the spec transactions
         rw [toTxInputs_append, toTxInputs_append, toTxInputs_append, hrt, hrtA]
@@ -1130,23 +1179,33 @@ theorem run_complete_pf {d : Deployment} {rent : Nat → U64}
           show _ = (⟨(toWorld d rent sE).balances, (toWorld d rent sE).state.config, _⟩ :
             Spec.UpdatedValuesBetweenTransacts)
           rw [hwE']; rfl
+      · -- the only `initialize` instruction is the first step
+        intro x hx hxi
+        rcases List.mem_append.mp hx with hx | hx
+        · rcases List.mem_append.mp hx with hx | hx
+          · exact hinitd x hx hxi
+          · rw [(hmore x hx).2] at hxi; cases hxi
+        · rw [List.mem_singleton.mp hx] at hxi
+          simp [RunStep.isInitialize, fromSpecTransact] at hxi
   -- the end
-  obtain ⟨steps, s, hp, -, -, -, hrt, hmap, -, -, hworlds, hchanges⟩ := key r.txs.length le_rfl
+  obtain ⟨steps, s, hp, -, -, -, hrt, hmap, -, -, hworlds, hchanges, hinitd⟩ :=
+    key r.txs.length le_rfl
   have htxs : r.txs = toTxInputs steps := (hrt.trans (List.take_length)).symm
   exact ⟨s₀, steps, s, hgen, hp, hmap, htxs, fun j hj => (hworlds j hj).symm,
-    fun j hj => hchanges j hj⟩
+    fun j hj => hchanges j hj, hinitd⟩
 
 /-- `run_complete_pf` with the exclusions as `run_complete_except_L1_A0` states them: over the
     run's transactions, and no address collision (`AddressCollision`); and its conclusion as
     `run_complete_except_L1_A0` states it: the code run, split at `initialize`, cut and mapped, is
-    `r`, and 2a holds at each of its `transact` instructions. -/
+    `r`, the spec's `transact` holds at each of its `transact` instructions, and every other step
+    is allowed. -/
 theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.InitParams}
     (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
     (hashes : HashesAgree d) (crypto : CryptoSucceeds d.crypto C) (runtime : RuntimeFacts rent)
     (r : SpecRun C params) (dep : params.deploymentData = toDeploymentData d rent)
     (notL1 : ∀ tx ∈ r.txs, tx.extAmt ≠ 0) (notA0 : ∀ tx ∈ r.txs, tx.π.A ≠ List.replicate 64 0)
-    (hc : ¬ AddressCollision d (fromSpecProof '' {tx | tx ∈ r.txs})) :
+    (hc : ¬ AddressCollision d {proof | ∃ tx ∈ r.txs, fromSpecProof tx = some proof}) :
     withSyscallSpec C in
     ∃ (s₀ : State) (steps : List RunStep) (sₙ : State) (preInit : List RunStep) (init : RunStep)
        (run : List RunStep),
@@ -1159,24 +1218,34 @@ theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.Ini
          ∧ (∀ j ≤ r.txs.length, r.ws j = split.specWorlds d rent params j)
          ∧ (∀ j < r.txs.length, r.updatedValues j = split.specUpdatedValues d rent params j)
          ∧ (∀ t ∈ split.transacts,
-              SpecAllows C rent t.before t.tx
-              ∧ toWorld d rent t.after
-                  = Spec.transactEffects (toInputs t.tx) (toWorld d rent t.before)) := by
+              Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
+         ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts) := by
   withSyscallSpec C
-  obtain ⟨s₀, steps, s, hgen, hp, hmap, htxs, hws, huv⟩ := run_complete_pf hpid C laws hashes
+  obtain ⟨s₀, steps, s, hgen, hp, hmap, htxs, hws, huv, hinitd⟩ := run_complete_pf hpid C laws hashes
     crypto runtime
     (singleton_pdas_distinct_of _ _ _ (distinct_of_noCollision (fun h => hc (Or.inl h))))
     params r dep (fun _ hj => notL1 _ (List.getElem_mem hj)) (fun _ hj => notA0 _ (List.getElem_mem hj))
     (fun _ hj h => hc (by
+      have heq := fromSpecProof_eq_some C (r.step _ hj).1
       rcases h with h | ⟨p, rfl, h⟩
-      exacts [Or.inl h, Or.inr ⟨_, ⟨_, List.getElem_mem hj, rfl⟩, h⟩]))
+      exacts [Or.inl h, Or.inr ⟨_, ⟨_, List.getElem_mem hj, heq⟩, h⟩]))
   obtain ⟨preInit, init, run, hs, hpre, hinit, -⟩ := hmap.split
   obtain ⟨hT, hW, hU, hBA⟩ := walkData_eq (d := d) (rent := rent) (params := params) s hs hpre hinit
   have htx : r.txs = (splitAtTransacts run).specTxs := htxs.trans hT
+  -- every step after `initialize` other than a `transact` instruction is allowed: right after
+  -- `initialize` the state is well-formed and initialized
+  have hall : ∀ x ∈ run, x.asTransact? = none → (toMappedStep d rent x).AllowedBetweenTransacts := by
+    rw [hs] at hp
+    obtain ⟨hpref, hev, hrest⟩ := CodeRun.split hp
+    have hupto : CodeRun d s₀ (preInit ++ [init]) init.after := hpref.append (.cons hev (.nil _))
+    exact others_allowed hpid hashes hrest (wf_reachable hgen hupto.toRun hpid hashes)
+      (hinitd init (by rw [hs]; simp) hinit)
+  have hcorrect := splitAtTransacts_correct_of run
   refine ⟨s₀, steps, s, preInit, init, run, hgen, hp, hs, hpre, hmap.initializeStarts hs hinit,
     htx, fun j hj => (hws j hj).trans (hW j (htx ▸ hj)),
-    fun j hj => (huv j hj).trans (hU j (htx ▸ hj)), fun t ht => ?_⟩
-  -- 2a at the segment's `transact` instruction: the spec run's transaction `j` is its square
+    fun j hj => (huv j hj).trans (hU j (htx ▸ hj)), fun t ht => ?_,
+    fun x hx => hall x (hcorrect.1 ▸ SplitRun.mem_join_of_mem_others hx) (hcorrect.2 x hx)⟩
+  -- the segment's `transact` instruction: the spec run's transaction `j` is its square
   obtain ⟨seg, hseg, rfl⟩ := List.mem_map.mp ht
   obtain ⟨j, hjc⟩ := List.mem_iff_getElem?.mp hseg
   have hjlt : j < (splitAtTransacts run).segments.length := (List.getElem?_eq_some_iff.mp hjc).1
@@ -1189,12 +1258,9 @@ theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.Ini
     have := congrArg (·[j]?) htx
     simp [SplitRun.specTxs, SplitRun.transacts, hjc, List.getElem?_eq_getElem hj] at this
     exact this
-  have hsq : Spec.transact (toInputs seg.transact.tx) (toWorld d rent seg.transact.before)
-      (toWorld d rent seg.transact.after) := by
-    have h := r.step j hj
-    rw [hws j hj.le, huv j hj, hws (j + 1) hj, hin, haft, ← hbetween.2, hbef] at h
-    exact h
-  exact ⟨hsq.1, agrees_eq hsq.2⟩
+  have h := r.step j hj
+  rw [hws j hj.le, huv j hj, hws (j + 1) hj, hin, haft, ← hbetween.2, hbef] at h
+  exact h
 
 end
 end Connection

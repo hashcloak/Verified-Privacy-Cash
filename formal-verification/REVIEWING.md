@@ -162,18 +162,17 @@ says?
   (`toWorld`).
 
 **`ConnectionVocabulary.lean`**
-- `MappedStep.Allowed`: is it the spec's rule for each kind of step after the start (`transact`,
-  `AllowedChange` with exactly the admin change)? `MappedStep.Starts` with
-  `InitializeStarts.deployment`: do they fix every data field of `Spec.InitParams` that
+- `MappedStep.AllowedBetweenTransacts`: is it the spec's rule for each kind of step between spec
+  transactions (`AllowedChange` with exactly the admin change; never `initialize` or a spec
+  transaction)? `InitializeStarts`: do its fields fix every data field of `Spec.InitParams` that
   `initWorld` reads by the code?
 - `TransactSound`, `TransactComplete`: are they 1a's and 2a's claims, word for word?
 - `run_sound`, `IsSpecRunOf`: is each existential (`preInit`, `init`, `run`, `params`,
   `specRun`) fixed by the code run?
 
 **`Mapping.lean`, the map of a code run**
-- `SplitRun.join` and `SplitRun.others`: do `splitAtTransacts_correct` and
-  `splitAtTransacts_unique` say that the split is the code run, cut at its `transact`
-  instructions?
+- `SplitRun.join` and `SplitRun.others`: does `splitAtTransacts_correct` say that the split is
+  the code run, cut at its `transact` instructions?
 - `SplitRun.specTxs`, `SplitRun.specWorlds`, `SplitRun.specUpdatedValues`: does each map the
   split into its field of `Spec.Run` with 1a's maps (`toInputs`, `toWorld`)? What they drop is
   listed in the section's docstring.

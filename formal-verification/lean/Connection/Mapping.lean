@@ -17,17 +17,12 @@ Names say where they come from:
 - dot notation on a deployment `d` or a chain state `s` (`d.treeAddress`, `s.lamports k`): reads a
   value out of the code model; defined here (see "Readers"), the result is still a code value.
 - no prefix: defined here, mostly maps between code and spec values (`toWorld`, `fromPubkey`, …).
-
-Each map's docstring states its direction right after its name: (Code Model → spec) or
-(spec → Code Model).
 -/
 
 /-! ## `CodeModel`: short names for the code model
 
-Aliases for everything the review files use from core-model: its Solana and Anchor model
-(`PrivacyCash.Model`) and the extracted program (`zkcash_core`). So code types read
-`CodeModel.State` or `CodeModel.MerkleTreeAccount` next to the spec's `Spec.World`. They are
-names only, not new definitions. -/
+Names for what the review files use from the Code Model (`PrivacyCash.Model`, `zkcash_core`),
+so code types read `CodeModel.State` next to the spec's `Spec.World`. -/
 namespace CodeModel
 export PrivacyCash.Model (AltBn128 AltBn128Contracts CommitmentData Crypto Deployment EnvStep Event
   Event.env Event.program Genesis Groth16Sound HoldsGlobalConfig HoldsTree HoldsTreeToken
@@ -115,9 +110,8 @@ def toBytes (l : List U8) : Spec.Bytes := l.map (·.bv)
 def toF (b : Std.Array U8 32#usize) : Spec.F :=
   (Spec.natOfBE (toBytes b.val) : Spec.F)
 
-/-- `Canonical b`: the 32 bytes, read as a big-endian number, are below p, so `toF b`
-    does not reduce. With `toF b = x`, this is the spec's
-    `canonicalEncoding (toBytes b.val) x`. -/
+/-- `Canonical b`: the 32 bytes, read as a big-endian number, are below p, so `toF b` does
+    not reduce. -/
 def Canonical (b : Std.Array U8 32#usize) : Prop :=
   Spec.natOfBE (toBytes b.val) < Spec.p
 
@@ -127,12 +121,6 @@ def toArray (n : Usize) (bs : Spec.Bytes) : Option (Std.Array U8 n) :=
   if h : bs.length = n.val then
     some (Std.Array.from (bs.map (fun b => (⟨b⟩ : U8))) (by simp [h]))
   else none
-
-/-- `bytesToArray n bs` (spec → Code Model): `toArray n bs`, or the all-zero array if `bs`
-    does not have exactly `n` bytes, which `canonicalInputs` (32-byte public inputs) and the
-    point decoding of `syscallGroups` (64/128-byte proof points) rule out in a spec run. -/
-def bytesToArray (n : Usize) (bs : Spec.Bytes) : Std.Array U8 n :=
-  (toArray n bs).getD (Std.Array.repeat n 0#u8)
 
 /-- `toPubkey k` (Code Model → spec): reads the 32 bytes of a Solana address as a little-endian
     256-bit number, the spec's address. `BitVec.ofNat` reduces mod 2^256, which never applies: a
@@ -238,7 +226,7 @@ def toWorld (d : CodeModel.Deployment) (rent : Nat → U64) (s : CodeModel.State
   let dep := toDeploymentData d rent
   let tree := s.treeAccount d.treeAddress
   { state :=
-      { tree := toTree tree -- ok
+      { tree := toTree tree
         nullifierAccounts := nullifierAccountsOf d s
         pool := dep.pool
         nullifierAddr := dep.nullifierAddr
@@ -321,21 +309,24 @@ def toInputs (tx : TransactTx) : Spec.TxInputs where
   mintAddr := toPubkey CodeModel.SOL_ADDRESS
   pubInputBytes i := toBytes ((CodeModel.publicInputs tx.args.proof)[i.val]!).val
 
-/-- `fromSpecProof inputs` (spec → Code Model): from a spec transaction, creates the code's
-    proof argument; used for completeness over runs. `toInputs` undoes it (proved under the
-    spec's preconditions); `run_complete_except_L1_A0` names the address collisions of the code
-    proofs obtained this way. -/
-def fromSpecProof (inputs : Spec.TxInputs) : CodeModel.Proof where
-  proof_a := bytesToArray 64#usize inputs.π.A
-  proof_b := bytesToArray 128#usize inputs.π.B
-  proof_c := bytesToArray 64#usize inputs.π.C
-  root := bytesToArray 32#usize (inputs.pubInputBytes 0)
-  public_amount := bytesToArray 32#usize (inputs.pubInputBytes 1)
-  ext_data_hash := bytesToArray 32#usize (inputs.pubInputBytes 2)
-  input_nullifiers := Std.Array.make 2#usize
-    [bytesToArray 32#usize (inputs.pubInputBytes 3), bytesToArray 32#usize (inputs.pubInputBytes 4)]
-  output_commitments := Std.Array.make 2#usize
-    [bytesToArray 32#usize (inputs.pubInputBytes 5), bytesToArray 32#usize (inputs.pubInputBytes 6)]
+/-- `fromSpecProof inputs` (spec → Code Model): the code's proof argument for the spec
+    transaction `inputs`; `none` if a proof point or a public input has the wrong length.
+    `run_complete_except_L1_A0` names the address collisions of the proofs obtained this way. -/
+def fromSpecProof (inputs : Spec.TxInputs) : Option CodeModel.Proof := do
+  let a ← toArray 64#usize inputs.π.A
+  let b ← toArray 128#usize inputs.π.B
+  let c ← toArray 64#usize inputs.π.C
+  let root ← toArray 32#usize (inputs.pubInputBytes 0)
+  let publicAmount ← toArray 32#usize (inputs.pubInputBytes 1)
+  let extDataHash ← toArray 32#usize (inputs.pubInputBytes 2)
+  let nullifier0 ← toArray 32#usize (inputs.pubInputBytes 3)
+  let nullifier1 ← toArray 32#usize (inputs.pubInputBytes 4)
+  let commitment0 ← toArray 32#usize (inputs.pubInputBytes 5)
+  let commitment1 ← toArray 32#usize (inputs.pubInputBytes 6)
+  pure { proof_a := a, proof_b := b, proof_c := c, root := root, public_amount := publicAmount,
+         ext_data_hash := extDataHash,
+         input_nullifiers := Std.Array.make 2#usize [nullifier0, nullifier1],
+         output_commitments := Std.Array.make 2#usize [commitment0, commitment1] }
 
 /-! ## Code runs as lists of steps
 
@@ -396,8 +387,8 @@ def toMappedStepKind (d : CodeModel.Deployment) (step : RunStep) : MappedStepKin
       .admin ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩
   -- `update_global_config`: an admin change that sets the fee settings, signed by the signers of
   -- its Solana transaction; a setting it omits keeps its value in the chain state before it.
-  -- Reading that value from the chain state is safe: `MappedStep.Allowed` checks the world right
-  -- after the step, so code that changed an omitted setting would fail there.
+  -- Reading that value from the chain state is safe: `MappedStep.AllowedBetweenTransacts` checks the
+  -- world right after the step, so code that changed an omitted setting would fail there.
   | .program txEnv (.updateGlobalConfig _ dep wd margin) _ =>
       let c := step.before.configAccount d.configAddress
       .admin ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
@@ -480,8 +471,8 @@ def SplitRun.others (split : SplitRun) : List RunStep :=
   split.segments.flatMap (·.between) ++ split.trailing
 
 /-- `splitAtTransacts steps`: cuts `steps` at its `transact` instructions.
-    `splitAtTransacts_correct` and `splitAtTransacts_unique` (`ConnectionTheorems.lean`) say what
-    it returns, so its recursion need not be read. -/
+    `splitAtTransacts_correct` (`ConnectionTheorems.lean`) states what it returns, so its
+    recursion need not be read. -/
 def splitAtTransacts : List RunStep → SplitRun
   | [] => ⟨[], []⟩
   | step :: rest =>
