@@ -8,9 +8,9 @@ a toy PDA derivation (`toyCPA`) that separates the addresses the run uses. Every
 `transact_sound` holds for the deposit (`toy_run`). `toy_deposit_ok` also describes
 the state after the deposit, from which `Proofs/ToySpend.lean` continues with a withdrawal. -/
 
-namespace Connection.Toy
+namespace Connection.Example
 open zkcash_core
-attribute [local instance] toyPoseidon toySpecSha
+attribute [local instance] poseidon specSha
 
 theorem initLoop_complete (iter : core.ops.range.Range Usize)
     (a : Std.Array (Std.Array U8 32#usize) 26#usize) (z : Std.Array (Std.Array U8 32#usize) 41#usize)
@@ -60,23 +60,23 @@ theorem toy_admin_initialize (tk0 : admin.TreeTokenAccount) (c0 : admin.GlobalCo
 def toyS0 : State := fun k =>
   if k = pk 1#u8 then { lamports := 1000#u64, owner := systemProgram, data := .empty } else Account.default
 
-def toyTx : TxEnv := { signers := [pk 1#u8], minimumBalance := some (fun _ => 1#u64) }
+def txEnv : TxEnv := { signers := [pk 1#u8], minimumBalance := some (fun _ => 1#u64) }
 
 /-- The toy transaction's rent is positive (core-model's `Run` requires it). -/
-theorem toyTx_rentPositive : toyTx.RentPositive := by
+theorem toyTx_rentPositive : txEnv.RentPositive := by
   intro mb h n
-  simp only [toyTx, Option.some.injEq] at h
+  simp only [txEnv, Option.some.injEq] at h
   subst h; show 0 < (1#u64 : U64).val; decide
 
 def toyInitA : InitializeAccounts :=
-  { treeAccount := toyD.pda merkleTreeSeeds, treeTokenAccount := toyD.pda treeTokenSeeds,
-    globalConfig := toyD.pda globalConfigSeeds, authority := pk 1#u8, systemProgram := systemProgram }
+  { treeAccount := deployment.pda merkleTreeSeeds, treeTokenAccount := deployment.pda treeTokenSeeds,
+    globalConfig := deployment.pda globalConfigSeeds, authority := pk 1#u8, systemProgram := systemProgram }
 
-theorem toyGenesis : Genesis toyD.programId toyS0 := by
+theorem toyGenesis : Genesis deployment.programId toyS0 := by
   intro k; unfold toyS0; split <;> decide
 
 /-- The toy program is not the System Program. -/
-theorem toyProgramNotSystem : ProgramNotSystem toyD := by unfold ProgramNotSystem toyD; decide +kernel
+theorem toyProgramNotSystem : ProgramNotSystem deployment := by unfold ProgramNotSystem deployment; decide +kernel
 
 /-- Anchor's `init` succeeds on an empty address, paid by a system account that can pay. -/
 theorem initAccount_some {pid : Pubkey} {s : State} {mb : Nat → U64} {payer key : Pubkey}
@@ -94,9 +94,9 @@ theorem initAccount_some {pid : Pubkey} {s : State} {mb : Nat → U64} {payer ke
   exact ⟨_, rfl⟩
 
 
-def treeA : Pubkey := toyD.pda merkleTreeSeeds
-def tokenA : Pubkey := toyD.pda treeTokenSeeds
-def configA : Pubkey := toyD.pda globalConfigSeeds
+def treeA : Pubkey := deployment.pda merkleTreeSeeds
+def tokenA : Pubkey := deployment.pda treeTokenSeeds
+def configA : Pubkey := deployment.pda globalConfigSeeds
 
 theorem addr_facts : treeA ≠ pk 1#u8 ∧ tokenA ≠ pk 1#u8 ∧ configA ≠ pk 1#u8 ∧ treeA ≠ tokenA ∧ treeA ≠ configA ∧
     tokenA ≠ configA ∧ treeA ≠ systemProgram := by
@@ -205,10 +205,10 @@ theorem acct_eq (x : Account) (l : U64) (o : Pubkey) (d : AccountData) (hl : x.l
 /-- **`initialize` succeeds** on the toy genesis, with this state afterwards. -/
 theorem toy_init_ok : ∃ (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
     (token : admin.TreeTokenAccount) (config : admin.GlobalConfig),
-    execInitialize toyD toyS0 toyTx toyInitA = .ok s₁ ∧
-    s₁ treeA = ⟨1#u64, toyD.programId, .treeAccount tree⟩ ∧
-    s₁ tokenA = ⟨1#u64, toyD.programId, .treeToken token⟩ ∧
-    s₁ configA = ⟨1#u64, toyD.programId, .globalConfig config⟩ ∧
+    execInitialize deployment toyS0 txEnv toyInitA = .ok s₁ ∧
+    s₁ treeA = ⟨1#u64, deployment.programId, .treeAccount tree⟩ ∧
+    s₁ tokenA = ⟨1#u64, deployment.programId, .treeToken token⟩ ∧
+    s₁ configA = ⟨1#u64, deployment.programId, .globalConfig config⟩ ∧
     s₁ (pk 1#u8) = ⟨997#u64, systemProgram, .empty⟩ ∧
     (∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → s₁ k = toyS0 k) ∧
     TreeShape tree ∧ (∀ j : Fin 100, Canonical tree.root_history.val[j.val]!) ∧
@@ -218,24 +218,24 @@ theorem toy_init_ok : ∃ (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
     config.bump = 255#u8 ∧ config.deposit_fee_rate.val = 0 ∧ config.withdrawal_fee_rate.val = 25 ∧
     config.fee_error_margin.val = 500 := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := addr_facts
-  have hvalid : InitializeAccountsValid toyD.toAddresses toyS0 toyTx.toTxContext toyInitA := by
-    refine ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, by simp [toyInitA, toyTx], rfl⟩ <;>
+  have hvalid : InitializeAccountsValid deployment.toAddresses toyS0 txEnv.toTxContext toyInitA := by
+    refine ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, by simp [toyInitA, txEnv], rfl⟩ <;>
       (unfold Initializable toyInitA; decide +kernel)
-  obtain ⟨sA, hA, oA, dA, lA, oAk, dAk, lAk, kA, mA⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sA, hA, oA, dA, lA, oAk, dAk, lAk, kA, mA⟩ := init_step (pid := deployment.programId)
     (space := treeAccountSpace) (data := .treeAccount zeroTree) (s := toyS0)
     (payer := toyInitA.authority) (key := toyInitA.treeAccount)
     (by unfold toyS0 toyInitA; decide +kernel) (by unfold toyS0 toyInitA; decide +kernel)
     (by unfold toyS0 toyInitA; decide +kernel) (by unfold toyS0 toyInitA; decide +kernel) h1.symm
   have lA' : (sA toyInitA.authority).lamports.val = 999 := by
     rw [lA]; unfold toyS0 toyInitA; decide +kernel
-  obtain ⟨sB, hB, oB, dB, lB, oBk, dBk, lBk, kB, mB⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sB, hB, oB, dB, lB, oBk, dBk, lBk, kB, mB⟩ := init_step (pid := deployment.programId)
     (space := treeTokenAccountSpace) (data := .treeToken ⟨Std.Array.repeat 32#usize 0#u8, 0#u8⟩)
     (s := sA) (payer := toyInitA.authority) (key := toyInitA.treeTokenAccount)
     (by rw [kA toyInitA.treeTokenAccount h2 (Ne.symm h4)]; unfold toyS0 toyInitA; decide +kernel)
     (by rw [oA]; unfold toyS0 toyInitA; decide +kernel)
     (by rw [dA]; unfold toyS0 toyInitA; decide +kernel) (by rw [lA']; omega) h2.symm
   have lB' : (sB toyInitA.authority).lamports.val = 998 := by rw [lB, lA']
-  obtain ⟨sC, hC, oC, dC, lC, oCk, dCk, lCk, kC, mC⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sC, hC, oC, dC, lC, oCk, dCk, lCk, kC, mC⟩ := init_step (pid := deployment.programId)
     (space := globalConfigSpace)
     (data := .globalConfig ⟨Std.Array.repeat 32#usize 0#u8, 0#u16, 0#u16, 0#u16, 0#u8⟩)
     (s := sB) (payer := toyInitA.authority) (key := toyInitA.globalConfig)
@@ -245,8 +245,8 @@ theorem toy_init_ok : ∃ (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
   obtain ⟨⟨r, tree, token, config⟩, hres, hr, hT0, hTn, hTb, hTm, hkb, hcb⟩ := (WP.spec_equiv_exists _ _).mp
     (toy_admin_initialize ⟨Std.Array.repeat 32#usize 0#u8, 0#u8⟩
       ⟨Std.Array.repeat 32#usize 0#u8, 0#u16, 0#u16, 0#u16, 0#u8⟩ toyInitA.authority
-      (toyD.canonicalBump merkleTreeSeeds) (toyD.canonicalBump treeTokenSeeds)
-      (toyD.canonicalBump globalConfigSeeds))
+      (deployment.canonicalBump merkleTreeSeeds) (deployment.canonicalBump treeTokenSeeds)
+      (deployment.canonicalBump globalConfigSeeds))
   simp only at hr; subst hr
   obtain ⟨hshape, hdr, hwr, hmr, hroots, hsubs, -, -, -⟩ :=
     adminInitialize_ok toyHashesAgree.zeroBytes_canonical zeroTree_history zeroTree_subtrees hres
@@ -373,10 +373,10 @@ theorem execTransact_ok_of {d : Deployment} {s : State} {tx : TxEnv} {a : Transa
 
 /-! ## The deposit -/
 
-def nf0A : Pubkey := toyD.pda (nullifier0Seeds zeros32)
-def nf1A : Pubkey := toyD.pda (nullifier1Seeds one32)
-def nf2A : Pubkey := toyD.pda (nullifier0Seeds one32)
-def nf3A : Pubkey := toyD.pda (nullifier1Seeds zeros32)
+def nf0A : Pubkey := deployment.pda (nullifier0Seeds zeros32)
+def nf1A : Pubkey := deployment.pda (nullifier1Seeds one32)
+def nf2A : Pubkey := deployment.pda (nullifier0Seeds one32)
+def nf3A : Pubkey := deployment.pda (nullifier1Seeds zeros32)
 
 def depA : TransactAccounts :=
   { treeAccount := treeA, nullifier0 := nf0A, nullifier1 := nf1A, nullifier2 := nf2A,
@@ -418,27 +418,27 @@ theorem dep_pre (s₂ : State) (tree : merkle_tree.MerkleTreeAccount) (config : 
     (hTm : 2 ≤ tree.max_deposit_amount.val)
     (hdr : config.deposit_fee_rate.val = 0) {n : ℕ} (hn : n + 2 < 2 ^ 64)
     (hsigB : (s₂ (pk 1#u8)).lamports.val = 995) (hpoolB : (s₂ tokenA).lamports.val = n) :
-    HandlerPre Unit Unit Unit toyTx.signers toyCrypto toyC depA s₂ 1#u64 tree config ∅ (handlerAddr depA)
+    HandlerPre Unit Unit Unit txEnv.signers toyCrypto contracts depA s₂ 1#u64 tree config ∅ (handlerAddr depA)
       depProof 2#i64 0#u64
       emptySlice emptySlice := by
   unfold HandlerPre
   have hn' : n + 2 < 18446744073709551616 := hn
   obtain ⟨a01, a02, a03, a04, a11, a12, a13, a14, a0n1, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hTP, -⟩ := dep_addr
   obtain ⟨t1, -, c1, -⟩ := addr_facts
-  have hfacts := handlerAddr_facts toyTx.signers depA depProof 2#i64 0#u64 emptySlice emptySlice s₂ 1#u64
+  have hfacts := handlerAddr_facts txEnv.signers depA depProof 2#i64 0#u64 emptySlice emptySlice s₂ 1#u64
     tree config ∅ a0n1 a02 a12 (Ne.symm a04) (Ne.symm a14) (Ne.symm hTP) a01 a03 a11 a13 (Ne.symm t1)
     (Ne.symm c1) rfl
-  have hdec := decode_toInputs (signers := toyTx.signers) toyC depProof depA 2#i64 0#u64 emptySlice emptySlice
+  have hdec := decode_toInputs (signers := txEnv.signers) contracts depProof depA 2#i64 0#u64 emptySlice emptySlice
     toy_alpha_decodes rfl toy_zeros_decodes
   have hk0 : depProof.input_nullifiers.val[0]! = zeros32 := rfl
   have hk1 : depProof.input_nullifiers.val[1]! = one32 := rfl
   have h10 : (1 : Spec.F) ≠ 0 := by decide
-  have he : (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).extAmt = 2 := by simp [toInputs]
-  have hf : (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).f = 0 := by simp [toInputs]
-  refine @Spec.transactPreconditions.mk _ (syscallGroups toyC) (inferInstanceAs (AddCommGroup Unit))
+  have he : (toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).extAmt = 2 := by simp [toInputs]
+  have hf : (toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).f = 0 := by simp [toInputs]
+  refine @Spec.transactPreconditions.mk _ (syscallGroups contracts) (inferInstanceAs (AddCommGroup Unit))
     (inferInstanceAs (Module Spec.F Unit))
     (inferInstanceAs (CommGroup Unit))
-    (syscallPairing toyC) (programDeployment toyC) _ _
+    (syscallPairing contracts) (programDeployment contracts) _ _
     ?_ ?_ ?_ ?_ ⟨_, hdec, rfl⟩ ?_ ?_ hfacts.1 ?_ ?_ ?_ ?_ hfacts.2 ?_ ?_ ?_ ?_ ?_ ?_ (by unfold Spec.mintIsSol; rfl)
   · show Spec.rootBytesKnown (toTree tree) (toBytes one32.val)
     rw [rootBytesKnown_iff]
@@ -509,9 +509,9 @@ theorem dep_pre (s₂ : State) (tree : merkle_tree.MerkleTreeAccount) (config : 
 theorem toy_deposit_ok_pool (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
     (token : admin.TreeTokenAccount) (config : admin.GlobalConfig) (pl pl' : U64)
     (hpl : pl.val + 2 < 2 ^ 64) (hpl' : pl'.val = pl.val + 2)
-    (hT : s₁ treeA = ⟨1#u64, toyD.programId, .treeAccount tree⟩)
-    (hK : s₁ tokenA = ⟨pl, toyD.programId, .treeToken token⟩)
-    (hC : s₁ configA = ⟨1#u64, toyD.programId, .globalConfig config⟩)
+    (hT : s₁ treeA = ⟨1#u64, deployment.programId, .treeAccount tree⟩)
+    (hK : s₁ tokenA = ⟨pl, deployment.programId, .treeToken token⟩)
+    (hC : s₁ configA = ⟨1#u64, deployment.programId, .globalConfig config⟩)
     (hP : s₁ (pk 1#u8) = ⟨997#u64, systemProgram, .empty⟩)
     (hO : ∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → s₁ k = toyS0 k)
     (hshape : TreeShape tree) (hroots : ∀ j : Fin 100, Canonical tree.root_history.val[j.val]!)
@@ -520,11 +520,11 @@ theorem toy_deposit_ok_pool (s₁ : State) (tree : merkle_tree.MerkleTreeAccount
     (hTm : 2 ≤ tree.max_deposit_amount.val) (hkb : token.bump = 255#u8)
     (hcb : config.bump = 255#u8) (hdr : config.deposit_fee_rate.val = 0)
     (hwr : config.withdrawal_fee_rate.val = 25) (hmr : config.fee_error_margin.val = 500) :
-    ∃ s' events tree', step toyD s₁ toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice)
+    ∃ s' events tree', step deployment s₁ txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice)
       = .ok (s', events) ∧
-      s' treeA = ⟨1#u64, toyD.programId, .treeAccount tree'⟩ ∧
-      s' tokenA = ⟨pl', toyD.programId, .treeToken token⟩ ∧
-      s' configA = ⟨1#u64, toyD.programId, .globalConfig config⟩ ∧
+      s' treeA = ⟨1#u64, deployment.programId, .treeAccount tree'⟩ ∧
+      s' tokenA = ⟨pl', deployment.programId, .treeToken token⟩ ∧
+      s' configA = ⟨1#u64, deployment.programId, .globalConfig config⟩ ∧
       s' (pk 1#u8) = ⟨993#u64, systemProgram, .empty⟩ ∧
       (∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → k ≠ nf0A → k ≠ nf1A → s' k = toyS0 k) ∧
       (∃ p1 p2 t1, merkle_tree.append toyHasher depProof.output_commitments.val[0]! tree = ok (.Ok p1, t1) ∧
@@ -536,21 +536,21 @@ theorem toy_deposit_ok_pool (s₁ : State) (tree : merkle_tree.MerkleTreeAccount
   -- the two nullifier inits, paid by the signer
   have z0 : (s₁ depA.nullifier0).lamports.val = 0 := by
     rw [show s₁ depA.nullifier0 = toyS0 nf0A from hO nf0A a01 a02 a03 a04]; unfold toyS0; decide +kernel
-  obtain ⟨sA, hA, oA, dA, lA, -, -, -, kA, mA⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sA, hA, oA, dA, lA, -, -, -, kA, mA⟩ := init_step (pid := deployment.programId)
     (space := nullifierAccountSpace) (data := .nullifier 0#u8) (s := s₁) (payer := depA.signer)
     (key := depA.nullifier0) z0 (by rw [hPs]) (by rw [hPs]; rfl) (by rw [hPs]; decide) (Ne.symm a04)
   have z1 : (sA depA.nullifier1).lamports.val = 0 := by
     rw [kA depA.nullifier1 a14 (Ne.symm a0n1), show s₁ depA.nullifier1 = toyS0 nf1A from hO nf1A a11 a12 a13 a14]
     unfold toyS0; decide +kernel
   have lA' : (sA depA.signer).lamports.val = 996 := by rw [lA, hPs]; rfl
-  obtain ⟨sB, hB, oB, dB, lB, -, -, -, kB, mB⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sB, hB, oB, dB, lB, -, -, -, kB, mB⟩ := init_step (pid := deployment.programId)
     (space := nullifierAccountSpace) (data := .nullifier 0#u8) (s := sA) (payer := depA.signer)
     (key := depA.nullifier1) z1 (by rw [oA, hPs]) (by rw [dA, hPs]; rfl) (by rw [lA']; omega) (Ne.symm a14)
   have lB' : (sB depA.signer).lamports.val = 995 := by rw [lB, lA']
   have hpoolB : (sB tokenA).lamports.val = pl.val := by
     rw [show sB tokenA = s₁ tokenA from (kB tokenA hTP (Ne.symm a12)).trans (kA tokenA hTP (Ne.symm a02)), hK]
   -- the handler
-  obtain ⟨ap, env', tree', hh⟩ := handler_ok_exists toyD toyC toyLaws toyHashesAgree toyPoseidonSucceeds
+  obtain ⟨ap, env', tree', hh⟩ := handler_ok_exists deployment contracts toyLaws toyHashesAgree toyPoseidonSucceeds
     toySha256Succeeds toySyscalls toyKey
     depA sB 1#u64 tree config ∅ (handlerAddr depA) depProof 2#i64 0#u64 emptySlice emptySlice
     hshape hroots
@@ -573,10 +573,10 @@ theorem toy_deposit_ok_pool (s₁ : State) (tree : merkle_tree.MerkleTreeAccount
       mB, TL_moveN (by simp [hK']) (by simp [hK']) _ (by show 1 ≤ (sA depA.signer).lamports.val; omega),
       mA, TL_moveN (by simp [hK']) (by simp [hK']) _ (by show 1 ≤ (s₁ depA.signer).lamports.val; rw [hPs]; decide)]
   -- the account checks
-  have hv : TransactAccountsValid toyD.toAddresses s₁ toyTx.toTxContext depA depProof.input_nullifiers.val[0]!
+  have hv : TransactAccountsValid deployment.toAddresses s₁ txEnv.toTxContext depA depProof.input_nullifiers.val[0]!
       depProof.input_nullifiers.val[1]! tree token config := by
     refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩,
-      by simp [depA, toyTx], rfl⟩
+      by simp [depA, txEnv], rfl⟩
     · show (s₁ treeA).owner = _; rw [hT]
     · show (s₁ treeA).data = _; rw [hT]
     · rw [hTb]; rfl
@@ -640,9 +640,9 @@ theorem toy_deposit_ok_pool (s₁ : State) (tree : merkle_tree.MerkleTreeAccount
     rent of 1 lamport, afterwards 3). -/
 theorem toy_deposit_ok (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
     (token : admin.TreeTokenAccount) (config : admin.GlobalConfig)
-    (hT : s₁ treeA = ⟨1#u64, toyD.programId, .treeAccount tree⟩)
-    (hK : s₁ tokenA = ⟨1#u64, toyD.programId, .treeToken token⟩)
-    (hC : s₁ configA = ⟨1#u64, toyD.programId, .globalConfig config⟩)
+    (hT : s₁ treeA = ⟨1#u64, deployment.programId, .treeAccount tree⟩)
+    (hK : s₁ tokenA = ⟨1#u64, deployment.programId, .treeToken token⟩)
+    (hC : s₁ configA = ⟨1#u64, deployment.programId, .globalConfig config⟩)
     (hP : s₁ (pk 1#u8) = ⟨997#u64, systemProgram, .empty⟩)
     (hO : ∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → s₁ k = toyS0 k)
     (hshape : TreeShape tree) (hroots : ∀ j : Fin 100, Canonical tree.root_history.val[j.val]!)
@@ -651,11 +651,11 @@ theorem toy_deposit_ok (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
     (hTm : 2 ≤ tree.max_deposit_amount.val) (hkb : token.bump = 255#u8)
     (hcb : config.bump = 255#u8) (hdr : config.deposit_fee_rate.val = 0)
     (hwr : config.withdrawal_fee_rate.val = 25) (hmr : config.fee_error_margin.val = 500) :
-    ∃ s' events tree', step toyD s₁ toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice)
+    ∃ s' events tree', step deployment s₁ txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice)
       = .ok (s', events) ∧
-      s' treeA = ⟨1#u64, toyD.programId, .treeAccount tree'⟩ ∧
-      s' tokenA = ⟨3#u64, toyD.programId, .treeToken token⟩ ∧
-      s' configA = ⟨1#u64, toyD.programId, .globalConfig config⟩ ∧
+      s' treeA = ⟨1#u64, deployment.programId, .treeAccount tree'⟩ ∧
+      s' tokenA = ⟨3#u64, deployment.programId, .treeToken token⟩ ∧
+      s' configA = ⟨1#u64, deployment.programId, .globalConfig config⟩ ∧
       s' (pk 1#u8) = ⟨993#u64, systemProgram, .empty⟩ ∧
       (∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → k ≠ nf0A → k ≠ nf1A → s' k = toyS0 k) ∧
       (∃ p1 p2 t1, merkle_tree.append toyHasher depProof.output_commitments.val[0]! tree = ok (.Ok p1, t1) ∧
@@ -666,11 +666,11 @@ theorem toy_deposit_ok (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
 
 /-! ## The whole example code run: every hypothesis of `transact_sound` holds -/
 
-def toyRent : Nat → U64 := fun _ => 1#u64
+def rent : Nat → U64 := fun _ => 1#u64
 
 /-- The runtime facts for the toy rent, on a 64-bit `usize` (not provable in Lean: `Usize.max`
     depends on the platform running Lean). -/
-theorem toyRuntime (h64 : Usize.max = 2 ^ 64 - 1) : RuntimeFacts toyRent :=
+theorem toyRuntime (h64 : Usize.max = 2 ^ 64 - 1) : RuntimeFacts rent :=
   ⟨h64, fun _ => by show 0 < (1#u64 : U64).val; decide⟩
 
 /-- `TransactAssumptions.distinctNullifiers` for one proof whose two input nullifiers differ
@@ -682,26 +682,26 @@ theorem distinctNullifiers_of_ne {d : Deployment} {proof : zkcash_core.transact.
 
 theorem toy_run :
     ∃ (s : State) (s' : State) (events : List CommitmentData),
-      step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s, []) ∧
-      Genesis toyD.programId toyS0 ∧ toyD.programId ≠ systemProgram ∧
-      step toyD s toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) = .ok (s', events) ∧
-      HashesAgree toyD ∧ TransactAssumptions toyD toyTx.toTxContext depProof ∧
-      NewNullifierAddressesDiffer toyD depProof ∧ SameRent toyRent toyTx.minimumBalance := by
+      step deployment toyS0 txEnv (.initialize toyInitA) = .ok (s, []) ∧
+      Genesis deployment.programId toyS0 ∧ deployment.programId ≠ systemProgram ∧
+      step deployment s txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) = .ok (s', events) ∧
+      HashesAgree deployment ∧ TransactAssumptions deployment txEnv.toTxContext depProof ∧
+      NewNullifierAddressesDiffer deployment depProof ∧ SameRent rent txEnv.minimumBalance := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, hTm,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
   obtain ⟨s', events, -, hstep, -⟩ := toy_deposit_ok s₁ tree token config hT hK hC hP hO hshape hroots hsubs hT0
     hTn hTb (hTm ▸ default_limit_ge2) hkb hcb hdr hwr hmr
   obtain ⟨a01, a02, a03, a04, a11, a12, a13, a14, a0n1, -, -, -, -, -, -, -, -, p3T, p3K, p3C, p4T, p4K, p4C,
     p30, p31, p40, p41, -, -⟩ := dep_addr
-  have hinitStep : step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s₁, []) := by
-    show (do let s' ← execInitialize toyD toyS0 toyTx toyInitA; pure (s', [])) = _
+  have hinitStep : step deployment toyS0 txEnv (.initialize toyInitA) = .ok (s₁, []) := by
+    show (do let s' ← execInitialize deployment toyS0 txEnv toyInitA; pure (s', [])) = _
     rw [hinit]; rfl
-  refine ⟨s₁, s', events, hinitStep, toyGenesis, by unfold toyD; decide +kernel, hstep, toyHashesAgree,
+  refine ⟨s₁, s', events, hinitStep, toyGenesis, by unfold deployment; decide +kernel, hstep, toyHashesAgree,
     ⟨?_, distinctNullifiers_of_ne ?_⟩, ?_, rfl⟩
   · intro seeds h
-    have e : toyD.pda seeds = pk 1#u8 := List.mem_singleton.mp h
+    have e : deployment.pda seeds = pk 1#u8 := List.mem_singleton.mp h
     have := congrArg (fun p : Pubkey => p.val[0]!) e
-    simp only [Addresses.pda, toyD] at this
+    simp only [Addresses.pda, deployment] at this
     simp [toyCPA, pk] at this
   · show zeros32 ≠ one32; decide +kernel
   · intro x hx y hy hxy
@@ -714,29 +714,29 @@ theorem toy_run :
 
 /-- The toy's three fixed addresses differ (the toy derivation tells their seeds apart by
     length). -/
-theorem toy_fixed_addresses : DistinctAddresses toyD.toAddresses
-    {toyD.pdaInput merkleTreeSeeds, toyD.pdaInput treeTokenSeeds, toyD.pdaInput globalConfigSeeds} := by
+theorem toy_fixed_addresses : DistinctAddresses deployment.toAddresses
+    {deployment.pdaInput merkleTreeSeeds, deployment.pdaInput treeTokenSeeds, deployment.pdaInput globalConfigSeeds} := by
   intro x hx y hy hxy
   simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx hy
   rcases hx with rfl | rfl | rfl <;> rcases hy with rfl | rfl | rfl <;>
-    first | rfl | (exfalso; revert hxy; unfold toyD; decide +kernel)
+    first | rfl | (exfalso; revert hxy; unfold deployment; decide +kernel)
 
 /-- The example's addresses for the nullifiers `zeros32`, `one32` don't collide. -/
-theorem toy_addresses_01 : DistinctAddresses toyD.toAddresses
-    {toyD.pdaInput (nullifier0Seeds zeros32), toyD.pdaInput (nullifier1Seeds one32),
-     toyD.pdaInput (nullifier0Seeds one32), toyD.pdaInput (nullifier1Seeds zeros32),
-     toyD.pdaInput merkleTreeSeeds, toyD.pdaInput treeTokenSeeds, toyD.pdaInput globalConfigSeeds} := by
-  have hnd : ([toyD.pdaInput (nullifier0Seeds zeros32), toyD.pdaInput (nullifier1Seeds one32),
-      toyD.pdaInput (nullifier0Seeds one32), toyD.pdaInput (nullifier1Seeds zeros32),
-      toyD.pdaInput merkleTreeSeeds, toyD.pdaInput treeTokenSeeds,
-      toyD.pdaInput globalConfigSeeds].map toyD.createProgramAddress).Nodup := by
-    unfold toyD; decide +kernel
+theorem toy_addresses_01 : DistinctAddresses deployment.toAddresses
+    {deployment.pdaInput (nullifier0Seeds zeros32), deployment.pdaInput (nullifier1Seeds one32),
+     deployment.pdaInput (nullifier0Seeds one32), deployment.pdaInput (nullifier1Seeds zeros32),
+     deployment.pdaInput merkleTreeSeeds, deployment.pdaInput treeTokenSeeds, deployment.pdaInput globalConfigSeeds} := by
+  have hnd : ([deployment.pdaInput (nullifier0Seeds zeros32), deployment.pdaInput (nullifier1Seeds one32),
+      deployment.pdaInput (nullifier0Seeds one32), deployment.pdaInput (nullifier1Seeds zeros32),
+      deployment.pdaInput merkleTreeSeeds, deployment.pdaInput treeTokenSeeds,
+      deployment.pdaInput globalConfigSeeds].map deployment.createProgramAddress).Nodup := by
+    unfold deployment; decide +kernel
   intro x hx y hy hxy
   simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx hy
   exact List.inj_on_of_nodup_map hnd (by simpa using hx) (by simpa using hy) hxy
 
 theorem toy_collisionFree (pa : Std.Array U8 64#usize) (pubAmt : Std.Array U8 32#usize) :
-    TransactAddressesDistinct toyD (toyProof pa pubAmt) :=
+    TransactAddressesDistinct deployment (toyProof pa pubAmt) :=
   toy_addresses_01.mono fun x hx => by
     have e0 : (toyProof pa pubAmt).input_nullifiers.val[0]! = zeros32 := rfl
     have e1 : (toyProof pa pubAmt).input_nullifiers.val[1]! = one32 := rfl
@@ -744,4 +744,4 @@ theorem toy_collisionFree (pa : Std.Array U8 64#usize) (pubAmt : Std.Array U8 32
       Set.mem_singleton_iff] at hx
     rcases hx with (rfl | rfl | rfl) | (rfl | rfl | rfl | rfl) <;> simp
 
-end Connection.Toy
+end Connection.Example

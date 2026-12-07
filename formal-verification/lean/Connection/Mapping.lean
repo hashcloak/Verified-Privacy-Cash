@@ -28,14 +28,13 @@ namespace CodeModel
 export PrivacyCash.Model (AltBn128 AltBn128Contracts CommitmentData Crypto Deployment EnvStep Event
   Event.env Event.program Genesis Groth16Sound HoldsGlobalConfig HoldsTree HoldsTreeToken
   Initializable InitializeAccounts Instruction PdaCollision Pubkey Reachable Run State
-  TransactAccounts TxContext TxEnv UpdateDepositLimitAccounts UpdateGlobalConfigAccounts arkFr
-  bn254ScalarModulus bytesAt globalConfigSeeds
-  globalConfigSpace leBytes32 merkleTreeSeeds nullifier0Seeds nullifier1Seeds nullifierAccountSpace
-  publicInputs step systemProgram treeAccountSpace treeTokenAccountSpace treeTokenSeeds zeroTree)
+  TransactAccounts TxContext TxEnv UpdateDepositLimitAccounts UpdateGlobalConfigAccounts
+  bn254ScalarModulus bytesAt globalConfigSeeds globalConfigSpace leBytes32 merkleTreeSeeds negateG1
+  nullifier0Seeds nullifier1Seeds nullifierAccountSpace publicInputs step systemProgram
+  syscallDecodeG1 treeAccountSpace treeTokenAccountSpace treeTokenSeeds zeroTree)
 export zkcash_core.merkle_tree (MerkleTreeAccount)
 export zkcash_core.admin (GlobalConfig)
 export zkcash_core.transact (Proof SOL_ADDRESS)
-export zkcash_core.utils (check_public_amount)
 export zkcash_core.verifying_key (VERIFYING_KEY)
 end CodeModel
 
@@ -124,6 +123,7 @@ def toArray? (n : Usize) (bs : Spec.Bytes) : Option (Std.Array U8 n) :=
     some (Std.Array.from (bs.map (fun b => (⟨b⟩ : U8))) (by simp [h]))
   else none
 
+-- comments. it should just have 1 separate comment explaining why the proof is there and generally how it is proven
 /-- `toPubkey k` (Code Model → spec): reads the 32 bytes of a Solana address as a little-endian
     number, the spec's 256-bit address. Every such number fits: 32 bytes hold at most 2^256 − 1. -/
 def toPubkey (k : CodeModel.Pubkey) : Spec.Pubkey :=
@@ -615,7 +615,7 @@ abbrev SpecRun (C : CodeModel.AltBn128Contracts s G1 G2 GT) [Spec.PoseidonHashes
 
 /-- `specRun.txs`: the spec transactions of `specRun`, in order. Needed where no
     `withSyscallSpec` sets the spec instances: without it, `Spec.Run.txs specRun` fails to find
-    `Spec.Groups`. Used by `run_sound`, `run_complete_except_L1_A0`, `RunCompleteHypotheses` and
+    `Spec.Groups`. Used by `run_sound`, `run_complete_except_L1_A0` and
     `run_complete_nonvacuous`. -/
 abbrev SpecRun.txs {C : CodeModel.AltBn128Contracts s G1 G2 GT}
     [Spec.PoseidonHashes] [Spec.Sha] {params : Spec.InitParams} (specRun : SpecRun C params) :

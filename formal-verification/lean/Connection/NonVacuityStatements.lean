@@ -35,11 +35,11 @@ witnesses. -/
 namespace Connection
 
 section
-attribute [local instance] Toy.toyPoseidon Toy.toySpecSha
+attribute [local instance] Example.poseidon Example.specSha
 
 -- The spec's groups, pairing and key are the example deployment's, as `run_sound` fixes them.
-attribute [local instance] Toy.toySpecGroups Toy.toySpecG1Group Toy.toySpecG1Module
-  Toy.toySpecGTGroup Toy.toySpecPairing Toy.toySpecDeployment in
+attribute [local instance] Example.specGroups Example.specG1Group Example.specG1Module
+  Example.specGTGroup Example.specPairing Example.specDeployment in
 /-- **The connection theorems are not vacuous, with a real spend**: a code run with a deposit
     and then a withdrawal.
     - **`run_sound`'s hypotheses** all hold (`RunSoundHypotheses`);
@@ -50,25 +50,28 @@ attribute [local instance] Toy.toySpecGroups Toy.toySpecG1Group Toy.toySpecG1Mod
 theorem connection_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
       -- every hypothesis of `run_sound`, for the example deployment, and no address collision
-      RunSoundHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
+      ProgramNotSystem Example.deployment ∧ PairingLaws Example.contracts.e
+      ∧ HashesAgree Example.deployment
+      ∧ RunSoundHypotheses Example.deployment Example.rent Example.contracts s₀ steps sₙ
+      ∧ ¬ AddressCollision Example.deployment (proofsIn steps)
       -- the program is initialized
-      ∧ Initialized Toy.toyD sₙ
+      ∧ Initialized Example.deployment sₙ
       -- the code run's spec run has two spec transactions
       ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
-          specRun.IsSpecRunOf Toy.toyD Toy.toyRent steps → specRun.txs.length = 2
+          specRun.IsSpecRunOf Example.deployment Example.rent steps → specRun.txs.length = 2
           -- with circuit witnesses for both
           ∧ ∃ wit : ℕ → Spec.Witness,
             (∀ j (h : j < specRun.txs.length), Spec.RelationS specRun.txs[j].pubInputs (wit j))
             -- in which spec transaction 1 spends a real note, the one the deposit put at leaf 0
             ∧ (wit 1).inAmt 0 ≠ 0 ∧ Spec.openedPos wit 1 0 = 0
             ∧ (wit 1).inNote 0 = Spec.leafNote wit 0 :=
-  Toy.examples_connection_nonvacuous
+  Example.examples_connection_nonvacuous
 
 section
 -- The spec's groups, pairing and key are the example deployment's, as `run_sound` fixes
 -- them (`syscallGroups`, `syscallPairing`, `programKey`).
-attribute [local instance] Toy.toySpecGroups Toy.toySpecG1Group
-  Toy.toySpecG1Module Toy.toySpecGTGroup Toy.toySpecPairing Toy.toySpecDeployment
+attribute [local instance] Example.specGroups Example.specG1Group
+  Example.specG1Module Example.specGTGroup Example.specPairing Example.specDeployment
 
 /-- **`run_sound` is not vacuous on an outside action**: the code run `initialize`, an
     outside action (`EnvStep`) sending 1 lamport to the pool, then a deposit of 2 lamports.
@@ -79,14 +82,17 @@ theorem donation_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
       -- every hypothesis of `run_sound`, for the example deployment, and no address
       -- collision
-      RunSoundHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
+      ProgramNotSystem Example.deployment ∧ PairingLaws Example.contracts.e
+      ∧ HashesAgree Example.deployment
+      ∧ RunSoundHypotheses Example.deployment Example.rent Example.contracts s₀ steps sₙ
+      ∧ ¬ AddressCollision Example.deployment (proofsIn steps)
       -- the code run contains an outside action
       ∧ (∃ step ∈ steps, step.event = .env)
       -- and its mapped spec run counts 1 lamport as donated
       ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
-          specRun.IsSpecRunOf Toy.toyD Toy.toyRent steps →
+          specRun.IsSpecRunOf Example.deployment Example.rent steps →
           specRun.donated = 1 :=
-  Toy.examples_donation_nonvacuous
+  Example.examples_donation_nonvacuous
 
 end
 
@@ -100,13 +106,17 @@ theorem transact_sound_nonvacuous :
       (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit),
       -- a deposit the code accepts, meeting every hypothesis
       (∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (s : CodeModel.State),
-        TransactSoundHypotheses d rent C tx sysvarRent s
+        ProgramNotSystem d ∧ PairingLaws C.e ∧ HashesAgree d
+        ∧ TransactSoundHypotheses d rent C tx sysvarRent s
+        ∧ ¬ AddressCollision d {tx.args.proof}
         ∧ Accepts d s (tx.env sysvarRent) tx.instruction ∧ tx.args.extAmount.val > 0)
       -- and a withdrawal the code accepts, meeting every hypothesis
       ∧ (∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (s : CodeModel.State),
-        TransactSoundHypotheses d rent C tx sysvarRent s
+        ProgramNotSystem d ∧ PairingLaws C.e ∧ HashesAgree d
+        ∧ TransactSoundHypotheses d rent C tx sysvarRent s
+        ∧ ¬ AddressCollision d {tx.args.proof}
         ∧ Accepts d s (tx.env sysvarRent) tx.instruction ∧ tx.args.extAmount.val < 0) :=
-  Toy.examples_transact_sound_nonvacuous
+  Example.examples_transact_sound_nonvacuous
 
 
 /-- **`transact_complete_except_L1_A0` is not vacuous**: after `initialize`, a deposit of 2
@@ -115,23 +125,30 @@ theorem transact_sound_nonvacuous :
 theorem transact_complete_nonvacuous
     (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
     ∃ s : CodeModel.State,
-      TransactCompleteHypotheses Toy.toyD Toy.toyRent Toy.toyC Toy.depTx
-        Toy.toyTx.minimumBalance s
-      ∧ Toy.depTx.args.extAmount.val ≠ 0                   -- not L1
-      ∧ Toy.depTx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 -- not A0
-      ∧ SpecAllows (d := Toy.toyD) Toy.toyC Toy.toyRent s Toy.depTx :=
-  Toy.examples_transact_complete_nonvacuous h64
+      ProgramNotSystem Example.deployment ∧ PairingLaws Example.contracts.e
+      ∧ HashesAgree Example.deployment
+      ∧ TransactCompleteHypotheses Example.deployment Example.rent Example.contracts Example.depTx
+        Example.txEnv.minimumBalance s
+      ∧ ¬ AddressCollision Example.deployment {Example.depTx.args.proof}
+      ∧ Example.depTx.args.extAmount.val ≠ 0                   -- not L1
+      ∧ Example.depTx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 -- not A0
+      ∧ SpecAllows (d := Example.deployment) Example.contracts Example.rent s Example.depTx :=
+  Example.examples_transact_complete_nonvacuous h64
 
 /-- **`run_complete_except_L1_A0` is not vacuous**: the spec run of `initialize` and that
     deposit meets every hypothesis (`RunCompleteHypotheses`). -/
 theorem run_complete_nonvacuous
     (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
-    ∃ (params : Spec.InitParams) (specRun : SpecRun Toy.toyC params),
-      RunCompleteHypotheses Toy.toyD Toy.toyRent Toy.toyC params specRun
+    ∃ (params : Spec.InitParams) (specRun : SpecRun Example.contracts params),
+      ProgramNotSystem Example.deployment ∧ PairingLaws Example.contracts.e
+      ∧ HashesAgree Example.deployment
+      ∧ RunCompleteHypotheses Example.deployment Example.rent Example.contracts params
+      ∧ ¬ AddressCollision Example.deployment
+          {proof | ∃ tx ∈ specRun.txs, fromSpecProof? tx = some proof}
       ∧ (∀ tx ∈ specRun.txs, tx.extAmt ≠ 0)                -- not L1
       ∧ (∀ tx ∈ specRun.txs, tx.π.A ≠ List.replicate 64 0)  -- not A0
-      ∧ specRun.txs = [Toy.depInputs] :=                   -- one spec transaction: the deposit
-  Toy.examples_run_complete_nonvacuous h64
+      ∧ specRun.txs = [Example.depInputs] :=                   -- one spec transaction: the deposit
+  Example.examples_run_complete_nonvacuous h64
 
 end
 

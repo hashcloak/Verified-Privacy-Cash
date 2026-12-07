@@ -8,7 +8,7 @@ and to build counterexamples: `G1 = G2 = GT = Unit`, every pairing is 1, Poseido
 returns 1, SHA-256 always returns 32 zero bytes. The G1 decoding is the real one
 (`syscallDecodeG1`); the syscalls answer exactly when their G1 points decode. -/
 
-namespace Connection.Toy
+namespace Connection.Example
 open zkcash_core
 
 def zeros32 : Std.Array U8 32#usize := Std.Array.repeat 32#usize 0#u8
@@ -51,7 +51,7 @@ theorem isSome_map {α β : Type} {o : Option α} (f : α → β) (h : o.isSome 
   | none => simp at h
   | some x => rfl
 
-def toyC : @AltBn128Contracts toyAltBn Unit Unit Unit _ (@CommGroup.toCommMonoid Unit _) where
+def contracts : @AltBn128Contracts toyAltBn Unit Unit Unit _ (@CommGroup.toCommMonoid Unit _) where
   e := fun _ _ => 1
   embed := fun _ => ()
   embed_neg := fun _ => rfl
@@ -85,14 +85,14 @@ def toyC : @AltBn128Contracts toyAltBn Unit Unit Unit _ (@CommGroup.toCommMonoid
         isSome_map _ hd.1.2, rfl, isSome_map _ hd.2, rfl, rfl⟩
     · cases h
 
-theorem toySyscalls : SyscallsSucceed toyC where
+theorem toySyscalls : SyscallsSucceed contracts where
   mul := by
     intro input h
     refine ⟨zeros64, ?_⟩
     simp only [toyAltBn]
     rw [if_pos]
     cases hd : syscallDecodeG1 (bytesAt input 0 64#usize (by simp)) with
-    | none => exact absurd (by simp [g1At, toyC, hd]) h
+    | none => exact absurd (by simp [g1At, contracts, hd]) h
     | some _ => rfl
   add := by
     intro input h1 h2
@@ -102,10 +102,10 @@ theorem toySyscalls : SyscallsSucceed toyC where
     simp only [Bool.and_eq_true]
     constructor
     · cases hd : syscallDecodeG1 (bytesAt input 0 64#usize (by simp)) with
-      | none => exact absurd (by simp [g1At, toyC, hd]) h1
+      | none => exact absurd (by simp [g1At, contracts, hd]) h1
       | some _ => rfl
     · cases hd : syscallDecodeG1 (bytesAt input 64 64#usize (by simp)) with
-      | none => exact absurd (by simp [g1At, toyC, hd]) h2
+      | none => exact absurd (by simp [g1At, contracts, hd]) h2
       | some _ => rfl
   pairing := by
     intro input P₁ P₂ P₃ P₄ Q₁ Q₂ Q₃ Q₄ d1 _ d2 _ d3 _ d4 _
@@ -113,31 +113,31 @@ theorem toySyscalls : SyscallsSucceed toyC where
     · simp only [toyAltBn]
       rw [if_pos]
       simp only [pairingG1Decode, Bool.and_eq_true]
-      simp only [g1At, toyC, Option.map_eq_some_iff] at d1 d2 d3 d4
+      simp only [g1At, contracts, Option.map_eq_some_iff] at d1 d2 d3 d4
       obtain ⟨_, h1, -⟩ := d1; obtain ⟨_, h2, -⟩ := d2
       obtain ⟨_, h3, -⟩ := d3; obtain ⟨_, h4, -⟩ := d4
       simp [h1, h2, h3, h4]
     · exact ⟨fun _ => rfl, fun _ => by decide⟩
 
-theorem toyLaws : PairingLaws toyC.e :=
+theorem toyLaws : PairingLaws contracts.e :=
   ⟨fun _ _ => rfl⟩
 
-theorem toyKey : KeyG2Decodes toyC := ⟨by simp [toyC], by simp [toyC], by simp [toyC]⟩
+theorem toyKey : KeyG2Decodes contracts := ⟨by simp [contracts], by simp [contracts], by simp [contracts]⟩
 
 /-! The spec's groups, pairing and key for the toy deployment, as the connection theorems fix
 them (`syscallGroups`, `syscallPairing`, `programKey`), with the group structure of `Unit`. Used
 as local instances by statements about the toy. -/
 
 section
-@[reducible] def toySpecGroups : Spec.Groups := syscallGroups toyC
-attribute [local instance] toySpecGroups
-@[reducible] def toySpecG1Group : AddCommGroup Spec.G1 := inferInstanceAs (AddCommGroup Unit)
-attribute [local instance] toySpecG1Group
-@[reducible] def toySpecG1Module : Module Spec.F Spec.G1 := inferInstanceAs (Module Spec.F Unit)
-@[reducible] def toySpecGTGroup : CommGroup Spec.GT := inferInstanceAs (CommGroup Unit)
-attribute [local instance] toySpecG1Module toySpecGTGroup
-@[reducible] def toySpecPairing : Spec.Pairing := syscallPairing toyC
-@[reducible] def toySpecDeployment : Spec.Deployment := programDeployment toyC
+@[reducible] def specGroups : Spec.Groups := syscallGroups contracts
+attribute [local instance] specGroups
+@[reducible] def specG1Group : AddCommGroup Spec.G1 := inferInstanceAs (AddCommGroup Unit)
+attribute [local instance] specG1Group
+@[reducible] def specG1Module : Module Spec.F Spec.G1 := inferInstanceAs (Module Spec.F Unit)
+@[reducible] def specGTGroup : CommGroup Spec.GT := inferInstanceAs (CommGroup Unit)
+attribute [local instance] specG1Module specGTGroup
+@[reducible] def specPairing : Spec.Pairing := syscallPairing contracts
+@[reducible] def specDeployment : Spec.Deployment := programDeployment contracts
 end
 
 /-! ## The hashes -/
@@ -159,7 +159,7 @@ def toyCPA (l : List U8) : Pubkey :=
   Std.Array.make 32#usize ([170#u8, ⟨BitVec.ofNat 8 l.length⟩, l.getD 9 0#u8, l.getD 41 0#u8] ++
     List.replicate 28 0#u8) (by simp)
 
-def toyD : Deployment :=
+def deployment : Deployment :=
   { programId := pk 100#u8, createProgramAddress := toyCPA, canonicalBump := fun _ => 255#u8,
     crypto := toyCrypto, adminPubkey := none }
 
@@ -167,11 +167,11 @@ def toyD : Deployment :=
     The code never computes `H1`, `H3`, `H4` (only the circuit does); they are chosen so that
     the toy run's transactions have circuit witnesses (`Proofs/ToyRun.lean`): `H1` is the
     identity, `H3` and `H4` add their arguments. -/
-@[reducible] def toyPoseidon : Spec.PoseidonHashes :=
+@[reducible] def poseidon : Spec.PoseidonHashes :=
   ⟨fun a => a, fun _ _ => 1, fun a b c => a + b + c, fun a b c d => a + b + c + d⟩
-@[reducible] def toySpecSha : Spec.Sha := ⟨fun _ => toBytes zeros32.val⟩
+@[reducible] def specSha : Spec.Sha := ⟨fun _ => toBytes zeros32.val⟩
 
-attribute [local instance] toyPoseidon toySpecSha
+attribute [local instance] poseidon specSha
 
 /-- The toy SHA-256 of a transaction's external data: 32 zero bytes. -/
 theorem toy_extDataHash {inputs : Spec.TxInputs} :
@@ -191,7 +191,7 @@ theorem toyZ_canonical (i : ℕ) (hi : i ≤ 26) : Canonical (toyZ.val[i]!) := b
 theorem spec_Z (i : ℕ) : Spec.Z i = if i = 0 then 0 else 1 := by
   cases i <;> rfl
 
-theorem toyHashesAgree : HashesAgree toyD where
+theorem toyHashesAgree : HashesAgree deployment where
   poseidon := by
     intro a b h _ _ _ _ hh
     obtain rfl := (Result.ok_injective hh).symm
@@ -262,13 +262,13 @@ theorem toyFit : emptySlice.length + emptySlice.length + 120 ≤ Usize.max := by
 
 /-! ## Counterexamples to the faithful handler-completeness statement -/
 
-theorem toy_alpha_decodes : toyC.decodeG1 verifying_key.VERIFYING_KEY.vk_alpha_g1 = some () := by
+theorem toy_alpha_decodes : contracts.decodeG1 verifying_key.VERIFYING_KEY.vk_alpha_g1 = some () := by
   have h : (syscallDecodeG1 verifying_key.VERIFYING_KEY.vk_alpha_g1).isSome = true := key_alpha_decodes
   show (syscallDecodeG1 _).map _ = _
   rw [isSome_map _ h]
 
-theorem toy_zeros_decodes : toyC.decodeG1 zeros64 = some () := by
-  simp only [toyC, decode_zeros64]; rfl
+theorem toy_zeros_decodes : contracts.decodeG1 zeros64 = some () := by
+  simp only [contracts, decode_zeros64]; rfl
 
 /-- The spec's preconditions for the handler's view, with the groups' instances as parameters. -/
 def HandlerPre (G1 G2 GT : Type) [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
@@ -287,7 +287,7 @@ def HandlerPre (G1 G2 GT : Type) [AddCommGroup G1] [Module Spec.F G1] [Inhabited
 /-- The toy deployment's primitives return a value on valid input. -/
 theorem toySha256Succeeds : ∀ x, ∃ h, toySha256.hash x = ok h := fun _ => ⟨zeros32, rfl⟩
 
-theorem toyCryptoSucceeds : CryptoSucceeds toyCrypto toyC :=
+theorem toyCryptoSucceeds : CryptoSucceeds toyCrypto contracts :=
   ⟨toyPoseidonSucceeds, toySha256Succeeds, toySyscalls, toyKey⟩
 
-end Connection.Toy
+end Connection.Example

@@ -91,7 +91,7 @@ hold together; they use deliberately fake cryptography (constant or linear hashe
 pairing), so they do not show the assumptions are true of the real system. That rests on the
 assumptions' meaning: each is meant to be true on chain, real transactions are accepted there, and
 the Code Model's conformance checks compare it with the validator. The counterexamples in
-`Findings.lean` have no hypotheses and hold unconditionally.
+`Findings.lean` need no such argument: they assume only a 64-bit `usize`.
 
 ## How to interpret the results
 
@@ -146,7 +146,8 @@ are ordinary balance changes, and `transact_sound` excludes no Solana detail.
 
 **Completeness.** Completeness of a `transact` instruction covers the whole `step`: Anchor's
 account checks and `init`s, the handler and the runtime's lamport check, ending in the spec's
-world. It is proved except at L1 and A0, the only wrong rejections.
+world. It is proved except at L1 and A0, the only wrong rejections; A0 has no practical impact (no one
+can produce such a proof, `FINDINGS.md`).
 - *Premises.* It takes the instruction as an honest owner submits it (`AccountsListed`, and by
   design `SignerIsPlain`: Solana rejects payments by a signer that is not a plain system account,
   and the spec does not model owners). The exclusion is slightly wider than needed: a signer that

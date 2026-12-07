@@ -3,85 +3,98 @@ open Aeneas Aeneas.Std Result
 
 /-! # Findings
 
-REVIEW SURFACE. The differences between the code and the spec. Each is stated as what the code
-never accepts, and as a counterexample to completeness (the spec allows it, the code rejects
-it). That these are the only differences for the `transact` instruction is
-`transact_complete_except_L1_A0` (`ConnectionTheorems.lean`). Details and recommendations:
-`FINDINGS.md`.
+REVIEW SURFACE. Two findings, L1 and A0: the spec allows a `transact` instruction that the code
+rejects. The completeness theorems exclude both (hypotheses `notL1`, `notA0`); there are no
+others. Each finding has two theorems:
+- **Evidence of the issue:** in a situation where every other hypothesis of
+  `transact_complete_except_L1_A0` holds, the spec allows the transaction and the code rejects
+  it.
+- **Its scope,** in every deployment and chain state. L1: the code rejects every internal
+  transfer. A0: `proof_a` and `proof_c` are decoded differently on 64 zero bytes.
 
-- **L1**: the code rejects a zero external amount (an internal transfer), which the docs and
-  the spec allow.
-- **A0**: the code rejects a `proof_a` of 64 zero bytes, which the syscalls (and so the spec)
-  read as the identity point: `negate_g1` decodes it with arkworks, which rejects it.
--/
+Details and recommendations: `FINDINGS.md`. The evidence uses the example deployment
+(`Proofs/Toy.lean`), whose cryptography is fake; the `attribute` line sets the spec's hashes to
+the example's. -/
 
 namespace Connection
 
-/-! ## L1 at the level of `check_public_amount` -/
-
-/-- **L1 in `check_public_amount`.** For an internal transfer (amount 0, fee 0, public amount 0)
-    the spec's checks hold and the code returns `false`. -/
-theorem checkPublicAmount_L1_counterexample :
-    CodeModel.check_public_amount CodeModel.arkFr 0#i64 0#u64 zeroBytes = ok false ∧
-      toF? zeroBytes = some 0 ∧ Spec.pubAmtConsistent (0#i64).val (0#u64).val 0 ∧
-        Spec.amountsInRange (0#i64).val (0#u64).val :=
-  checkPublicAmount_L1
-
-/-! ## L1 and A0 at the level of `step`
-
-The code never accepts these, in any deployment and chain state; the counterexamples show that
-`transact_complete_except_L1_A0` fails without each exclusion. -/
-
-section
 variable {d : CodeModel.Deployment} {s : CodeModel.State} {tx : TransactTx}
   {sysvarRent : Option (Nat → U64)}
 
-/-- **FINDING L1: the code never accepts an internal transfer** (external amount zero):
-    `check_public_amount` rejects it. -/
-theorem code_rejects_internal_transfer (h : tx.args.extAmount.val = 0) :
+attribute [local instance] Example.poseidon Example.specSha
+
+/-! ## L1: internal transfers are rejected
+
+The docs and the spec allow an external amount of zero; `check_public_amount` rejects it
+(`checkPublicAmount_L1`, `Proofs/Checks.lean`). -/
+
+/-- **L1, evidence of the issue: the spec allows an internal transfer that the code rejects.** -/
+theorem L1_spec_allows_code_rejects
+    (usize64 : Usize.max = 2 ^ 64 - 1) :                   -- [assumption] `usize` is 64 bits, as on Solana
+    -- Inside the ∃: all of these hold together in some situation, so the issue occurs.
+    -- in the order of `transact_complete_except_L1_A0`:
+    ∃ (d : CodeModel.Deployment) (rent : Nat → U64)
+      (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit)
+      (tx : TransactTx)
+      (sysvarRent : Option (Nat → U64))
+      (oldState : CodeModel.State),
+      ProgramNotSystem d                                   -- notSystem
+      ∧ PairingLaws C.e                                    -- laws
+      ∧ HashesAgree d                                      -- hashes
+      ∧ TransactCompleteHypotheses d rent C tx sysvarRent oldState -- hyps
+      ∧ tx.args.extAmount.val = 0                          -- L1: an internal transfer
+      ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 -- notA0 (the next issue)
+      ∧ SpecAllows C rent oldState tx                      -- the spec allows it,
+      ∧ ¬ Accepts d oldState (tx.env sysvarRent) tx.instruction := -- but the code rejects it
+  Example.examples_L1_spec_allows_code_rejects usize64
+
+/-- **L1, its scope: the code rejects every internal transfer**, in every deployment and chain
+    state. -/
+theorem code_rejects_internal_transfer
+    (internalTransfer : tx.args.extAmount.val = 0) :       -- [premise] the external amount is 0
     ¬ Accepts d s (tx.env sysvarRent) tx.instruction :=
-  fun hacc => accepts_ext_ne_zero hacc h
+  fun hacc => accepts_ext_ne_zero hacc internalTransfer
 
-/-- **FINDING A0: the code never accepts a `proof_a` of 64 zero bytes**: `negate_g1` rejects
-    them. -/
-theorem code_rejects_zero_proof_a (h : tx.args.proof.proof_a.val = List.replicate 64 0#u8) :
-    ¬ Accepts d s (tx.env sysvarRent) tx.instruction :=
-  fun hacc => accepts_proof_a_ne_zero hacc h
+/-! ## A0: `proof_a` and `proof_c` are decoded with different encodings (no practical impact)
 
-end
+The code decodes `proof_a` and `proof_c` differently: on 64 zero bytes, the syscalls (`proof_c`)
+return the identity point, arkworks (`negate_g1`, `proof_a`) fails (`A0_decoders_differ`).
+The spec decodes like the syscalls, so there's a discrepancy between the code model and spec
+there.
 
-section
-attribute [local instance] Toy.toyPoseidon Toy.toySpecSha
+**No practical impact:** producing a valid proof whose `proof_a` is 64 zero bytes is as hard as
+forging one, so the evidence needs the example's trivial pairing. Reported (Informational)
+because reading points of one type with different encodings does no harm now, but can easily
+cause bugs when the code changes. -/
 
-/-- **FINDING L1, counterexample: the spec allows an internal transfer the code rejects.** In the
-    example deployment (`Proofs/Toy.lean`), after `initialize`, an internal transfer (amount 0,
-    fee 0) meets every hypothesis of `transact_complete_except_L1_A0` except "not L1"
-    (`TransactCompleteHypotheses`; it is not A0, and no address collision occurs). The spec
-    allows it; the code rejects it. -/
-theorem transact_complete_fails_for_internal_transfer
-    (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
-    ∃ s : CodeModel.State,
-      TransactCompleteHypotheses Toy.toyD Toy.toyRent Toy.toyC Toy.l1Tx
-        Toy.toyTx.minimumBalance s
-      ∧ Toy.l1Tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 -- not A0
-      ∧ SpecAllows (d := Toy.toyD) Toy.toyC Toy.toyRent s Toy.l1Tx
-      ∧ ¬ Accepts Toy.toyD s (Toy.l1Tx.env Toy.toyTx.minimumBalance) Toy.l1Tx.instruction :=
-  Toy.examples_transact_complete_fails_for_internal_transfer h64
+/-- **A0, evidence of the issue: the spec allows a `proof_a` of 64 zero bytes that the code
+    rejects.** -/
+theorem A0_spec_allows_code_rejects
+    (usize64 : Usize.max = 2 ^ 64 - 1) :                   -- [assumption] `usize` is 64 bits, as on Solana
+    -- Inside the ∃: all of these hold together in some situation, so the issue occurs.
+    -- in the order of `transact_complete_except_L1_A0`:
+    ∃ (d : CodeModel.Deployment) (rent : Nat → U64)
+      (C : CodeModel.AltBn128Contracts d.crypto.altBn128 Unit Unit Unit)
+      (tx : TransactTx)
+      (sysvarRent : Option (Nat → U64))
+      (oldState : CodeModel.State),
+      ProgramNotSystem d                                   -- notSystem
+      ∧ PairingLaws C.e                                    -- laws
+      ∧ HashesAgree d                                      -- hashes
+      ∧ TransactCompleteHypotheses d rent C tx sysvarRent oldState -- hyps
+      ∧ tx.args.extAmount.val ≠ 0                          -- notL1 (previous issue)
+      ∧ tx.args.proof.proof_a.val = List.replicate 64 0#u8 -- A0: `proof_a` is 64 zero bytes
+      ∧ SpecAllows C rent oldState tx                      -- the spec allows it,
+      ∧ ¬ Accepts d oldState (tx.env sysvarRent) tx.instruction := -- but the code rejects it
+  Example.examples_A0_spec_allows_code_rejects usize64
 
-/-- **FINDING A0, counterexample: the spec allows a zero `proof_a` the code rejects.** Excluding L1
-    is not enough. In the same chain state, a deposit of 2 lamports (not L1) with a `proof_a` of 64
-    zero bytes meets every hypothesis except "not A0", and no address collision occurs. The spec
-    allows it (reading the identity point); the code rejects it. -/
-theorem transact_complete_fails_for_zero_proof_a
-    (h64 : Usize.max = 2 ^ 64 - 1) :                      -- `usize` is 64 bits, as on Solana
-    ∃ s : CodeModel.State,
-      TransactCompleteHypotheses Toy.toyD Toy.toyRent Toy.toyC Toy.a0Tx
-        Toy.toyTx.minimumBalance s
-      ∧ Toy.a0Tx.args.extAmount.val ≠ 0                    -- not L1
-      ∧ SpecAllows (d := Toy.toyD) Toy.toyC Toy.toyRent s Toy.a0Tx
-      ∧ ¬ Accepts Toy.toyD s (Toy.a0Tx.env Toy.toyTx.minimumBalance) Toy.a0Tx.instruction :=
-  Toy.examples_transact_complete_fails_for_zero_proof_a h64
-
-end
+/-- **A0, its scope: `proof_a` and `proof_c` are decoded differently.** On 64 zero bytes,
+    `negate_g1` (used for `proof_a`) fails, while the syscalls (used for `proof_c`, and by the
+    spec) return the identity point. -/
+theorem A0_decoders_differ {a : Std.Array U8 64#usize}
+    (zeros : a.val = List.replicate 64 0#u8) :              -- [premise] 64 zero bytes
+    CodeModel.negateG1 a = ok none                          -- `negate_g1` fails,
+    ∧ CodeModel.syscallDecodeG1 a = some ⟨0, 0, true⟩ :=  -- the syscalls return the identity
+  negateG1_A0 zeros
 
 end Connection

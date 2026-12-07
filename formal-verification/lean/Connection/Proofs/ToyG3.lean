@@ -7,9 +7,9 @@ open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 NOT FOR REVIEW: the statement is restated in `Connection/CodeModelStatements.lean`. -/
 
-namespace Connection.Toy
+namespace Connection.Example
 open zkcash_core
-attribute [local instance] toyPoseidon toySpecSha
+attribute [local instance] poseidon specSha
 
 /-- The deposit's witness for G3: as `depWit`, but its zero-amount inputs have commitment `1`, so
     they don't share a commitment and position with the withdrawal's inputs (commitment `0`). -/
@@ -24,7 +24,7 @@ def depWitG3 : Spec.Witness where
   outR := ![-4, 0]
 
 theorem depG3_relation :
-    Spec.RelationS (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).pubInputs depWitG3 where
+    Spec.RelationS (toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).pubInputs depWitG3 where
   outputCommitmentIntegrity := by
     intro j
     fin_cases j <;>
@@ -72,8 +72,8 @@ theorem withdrawal_inputs_unused {w0 : Spec.World} (r : Spec.Run w0) (i : Fin 2)
 end
 
 section
-attribute [local instance] toySpecGroups toySpecG1Group toySpecG1Module
-  toySpecGTGroup toySpecPairing toySpecDeployment
+attribute [local instance] specGroups specG1Group specG1Module
+  specGTGroup specPairing specDeployment
 
 /-- **The hypotheses of G3a and G3b for the code hold together, on a real spend, for every way to
     withdraw, and the code accepts it.** After `initialize` and a deposit of 2 lamports, with
@@ -83,70 +83,70 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     ∃ (s : State)
       (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness),
-      Reachable toyD s ∧ ProgramNotSystem toyD
-      ∧ PairingLaws toyC.e ∧ HashesAgree toyD ∧ CryptoSucceeds toyD.crypto toyC ∧ RuntimeFacts toyRent
-      ∧ PdasOnlyByProgram toyD s ∧ Initialized toyD s
-      ∧ toWorld toyD toyRent s = r.final
+      Reachable deployment s ∧ ProgramNotSystem deployment
+      ∧ PairingLaws contracts.e ∧ HashesAgree deployment ∧ CryptoSucceeds deployment.crypto contracts ∧ RuntimeFacts rent
+      ∧ PdasOnlyByProgram deployment s ∧ Initialized deployment s
+      ∧ toWorld deployment rent s = r.final
       ∧ r.WitnessesFor wit
       ∧ ∀ payout feeAmount : ℕ, Spec.Goals.WithdrawalWay r.final.state.config 2 payout feeAmount →
         ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
           let inputs := toInputs tx
-          ReachesProgram toyD s tx.accounts tx.args.proof ∧ SameRent toyRent sysvarRent
+          ReachesProgram deployment s tx.accounts tx.args.proof ∧ SameRent rent sysvarRent
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend r wit inputs witness k
           ∧ Spec.LimitsNotHit r.final inputs
           ∧ witness.inAmt 0 ≠ 0
           ∧ witness.inAmt 0 + witness.inAmt 1 = ((2 : ℕ) : Spec.F)
           ∧ inputs.extAmt = -(payout : ℤ) ∧ inputs.f = feeAmount
-          ∧ Accepts toyD s (tx.env sysvarRent) tx.instruction := by
+          ∧ Accepts deployment s (tx.env sysvarRent) tx.instruction := by
   obtain ⟨s₁', s₂', e₂', h1', -, hpid, h2', -, depAssumptions, depAddressesDiffer, depOutside⟩ := toy_run
-  have hi₁ : Initialized toyD s₁' := by
+  have hi₁ : Initialized deployment s₁' := by
     obtain ⟨s₁, -, -, -, -, h1, -, -, hi, -, -⟩ := toy_spend_run toySplit_one
     rwa [(Prod.mk.inj (Except.ok.inj (h1.symm.trans h1'))).1] at hi
-  have hrun₁ : Run toyD toyS0 [.program toyTx (.initialize toyInitA) []] s₁' := .program h1' toyTx_rentPositive (.nil _)
-  have hpath₁ : CodeRun toyD toyS0 [⟨toyS0, .program toyTx (.initialize toyInitA) [], s₁'⟩] s₁' :=
+  have hrun₁ : Run deployment toyS0 [.program txEnv (.initialize toyInitA) []] s₁' := .program h1' toyTx_rentPositive (.nil _)
+  have hpath₁ : CodeRun deployment toyS0 [⟨toyS0, .program txEnv (.initialize toyInitA) [], s₁'⟩] s₁' :=
     .program h1' toyTx_rentPositive (.nil _)
-  have hrun₂ : Run toyD toyS0 [.program toyTx (.initialize toyInitA) [],
-      .program toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂'] s₂' :=
+  have hrun₂ : Run deployment toyS0 [.program txEnv (.initialize toyInitA) [],
+      .program txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂'] s₂' :=
     .program h1' toyTx_rentPositive (.program h2' toyTx_rentPositive (.nil _))
   have wf₂ := wf_reachable toyGenesis hrun₂ hpid toyHashesAgree
   -- the run after `initialize`
-  have runFacts₁ : RunFacts toyD [.program toyTx (.initialize toyInitA) []] := by
+  have runFacts₁ : RunFacts deployment [.program txEnv (.initialize toyInitA) []] := by
     refine ⟨toy_fixed_addresses, ?_⟩
     intro tx ix em hm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     cases hm
     trivial
-  have outside₁ : ∀ tx ix em, Event.program tx ix em ∈ [Event.program toyTx (.initialize toyInitA) []] →
-      SameRent toyRent tx.minimumBalance := by
+  have outside₁ : ∀ tx ix em, Event.program tx ix em ∈ [Event.program txEnv (.initialize toyInitA) []] →
+      SameRent rent tx.minimumBalance := by
     intro tx ix em hm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     cases hm
     rfl
-  rcases (mapInv_of_runFacts (C := toyC) toyLaws hpid toyHashesAgree toyGenesis hpath₁ runFacts₁
+  rcases (mapInv_of_runFacts (C := contracts) toyLaws hpid toyHashesAgree toyGenesis hpath₁ runFacts₁
     outside₁).2 with ⟨hno, -⟩ | ⟨-, params, hmap⟩
   · obtain ⟨⟨t, ht⟩, -⟩ := hi₁
     exact absurd ht (hno.1 _ t)
   obtain ⟨r₀, htx₀, -, -⟩ := hmap.exists_run
   -- the stretch after `initialize`: an allowed change from `r₀`'s last world
   have hn0 : r₀.txs.length = 0 := by rw [htx₀]; rfl
-  have hfin : r₀.final = worldAfterTransacts toyD toyRent (Spec.initWorld params)
-      [⟨toyS0, .program toyTx (.initialize toyInitA) [], s₁'⟩] 0 := by
+  have hfin : r₀.final = worldAfterTransacts deployment rent (Spec.initWorld params)
+      [⟨toyS0, .program txEnv (.initialize toyInitA) [], s₁'⟩] 0 := by
     unfold Spec.Run.final; rw [hn0]; exact r₀.start
   obtain ⟨hb₀, hw₀⟩ := hmap.betweenTransacts 0 (Nat.zero_le _)
   rw [← hfin] at hb₀ hw₀
-  replace hw₀ : toWorld toyD toyRent s₁' = r₀.final.withUpdatedValues _ := hw₀
+  replace hw₀ : toWorld deployment rent s₁' = r₀.final.withUpdatedValues _ := hw₀
   -- the deposit extends it
-  have hdep : Spec.transact (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩)
-      (toWorld toyD toyRent s₁') (toWorld toyD toyRent s₂') :=
-    transact_sound_pf ⟨_, _, toyGenesis, hrun₁⟩ hpid (.program h2' toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
+  have hdep : Spec.transact (toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩)
+      (toWorld deployment rent s₁') (toWorld deployment rent s₂') :=
+    transact_sound_pf ⟨_, _, toyGenesis, hrun₁⟩ hpid (.program h2' toyTx_rentPositive (.nil _)) contracts toyLaws toyHashesAgree
       depAssumptions depAddressesDiffer depOutside
   rw [hw₀] at hdep
   obtain ⟨r, hrtx, hrf, -⟩ := r₀.snoc _ hb₀ _ _ hdep
   have htx₀' : r₀.txs = [] := by rw [htx₀]; rfl
-  have hrtx' : r.txs = [toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩] := by
+  have hrtx' : r.txs = [toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩] := by
     rw [hrtx, htx₀']; rfl
-  have hfinal : toWorld toyD toyRent s₂' = r.final := hrf.symm
+  have hfinal : toWorld deployment rent s₂' = r.final := hrf.symm
   refine ⟨s₂', params, r, fun _ => depWitG3, ⟨_, _, toyGenesis, hrun₂⟩, toyProgramNotSystem, toyLaws,
     toyHashesAgree, toyCryptoSucceeds, toyRuntime h64,
     fun _ => programOrPlain_transact (toy_init_programOrPlain h1') h2' _, ?_, hfinal, ?_,
@@ -157,7 +157,7 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     have es₂ : (s₂', e₂') = (s₂, e₂) := Except.ok.inj (h2'.symm.trans h2)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj es₂
     obtain ⟨tree, tt, config, -, -, -, -, -, hvalid, -⟩ :=
-      execTransact_ok (show execTransact toyD s₂' toyTx spendA spendProof _ _ emptySlice emptySlice = .ok (s₃, e₃) from h3)
+      execTransact_ok (show execTransact deployment s₂' txEnv spendA spendProof _ _ emptySlice emptySlice = .ok (s₃, e₃) from h3)
     exact ⟨⟨tree, hvalid.treeAccount.1⟩, ⟨tt, hvalid.treeTokenAccount.1⟩, ⟨config, hvalid.globalConfig.1⟩⟩
   · intro j hj _
     rw [List.getElem_of_eq hrtx' hj]
@@ -179,15 +179,15 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
   have es₂ : (s₂', e₂') = (s₂, e₂) := Except.ok.inj (h2'.symm.trans h2)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj es₂
   -- the withdrawal's preconditions
-  have hpre0 : Spec.transactPreconditions (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩)
-      (toWorld toyD toyRent s₂') :=
-    (transact_sound_pf ⟨_, _, toyGenesis, hrun₂⟩ hpid (.program h3 toyTx_rentPositive (.nil _)) toyC toyLaws toyHashesAgree
+  have hpre0 : Spec.transactPreconditions (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩)
+      (toWorld deployment rent s₂') :=
+    (transact_sound_pf ⟨_, _, toyGenesis, hrun₂⟩ hpid (.program h3 toyTx_rentPositive (.nil _)) contracts toyLaws toyHashesAgree
       ⟨depAssumptions.pdasDoNotSign, spendDistinctNullifiers⟩ spendAddressesDiffer outside).1
-  have hpre : Spec.transactPreconditions (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩) r.final := by
+  have hpre : Spec.transactPreconditions (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩) r.final := by
     rw [← hfinal]; exact hpre0
-  have reach : ReachesProgram toyD s₂' spendA spendProof :=
+  have reach : ReachesProgram deployment s₂' spendA spendProof :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hsysS⟩
-  refine ⟨⟨toyTx.toTxContext, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩, toyTx.minimumBalance,
+  refine ⟨⟨txEnv.toTxContext, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩, txEnv.minimumBalance,
     spendWit, 2,
     reach, rfl, by rcases hsplit with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [h] <;> decide, alpha_ne_zeros, ?_, ?_, ?_, ?_, hext, hfee, ⟨_, _, h3⟩⟩
   · exact {
@@ -223,4 +223,4 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
 
 end
 
-end Connection.Toy
+end Connection.Example

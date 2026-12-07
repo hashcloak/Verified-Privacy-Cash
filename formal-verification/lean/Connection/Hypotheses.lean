@@ -112,113 +112,82 @@ structure ReachesProgram (d : CodeModel.Deployment) (s : CodeModel.State)
 
 /-! ## Every hypothesis of a connection theorem, bundled
 
-The statements about example code runs (`NonVacuityStatements.lean`, `Findings.lean`,
-`CodeModelStatements.lean`) claim that every hypothesis of a connection theorem holds. Each
-structure below lists those hypotheses, one field per hypothesis of the theorem, under the
-theorem's own names, and adds that no address collision occurs (the theorems' break). The
-findings' exclusions (L1, A0) are not included: the statements name them separately. -/
+Each connection theorem (`ConnectionTheorems.lean`) takes one structure below: its own
+hypotheses, one field per hypothesis, with the label and comment it had as a binder. The
+hypotheses every theorem shares (`ProgramNotSystem`, `PairingLaws`, `HashesAgree`) are stated
+once, as the section variables of `ConnectionTheorems.lean`. The theorem's inputs (`d`, `rent`,
+`C`, the instruction, the states) are the structure's parameters; the findings' exclusions (L1,
+A0) stay on the theorems. The statements about example code runs
+(`NonVacuityStatements.lean`, `Findings.lean`, `CodeModelStatements.lean`) claim the same
+structures and the shared hypotheses, so they claim exactly the theorems' hypotheses. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2] [CommGroup GT]
 
-/-- `TransactSoundHypotheses d rent C tx sysvarRent s`: every hypothesis of
-    `transact_sound` holds for the `transact` instruction `tx`, with the `Rent` sysvar
-    `sysvarRent`, in the chain state `s`, and no address collision occurs. -/
+/-- `TransactSoundHypotheses d rent C tx sysvarRent oldState`: the hypotheses of `transact_sound`
+    for the `transact` instruction `tx`, with the `Rent` sysvar `sysvarRent`, in the chain state
+    `oldState`. -/
 structure TransactSoundHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
     (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (tx : TransactTx)
-    (sysvarRent : Option (Nat → U64)) (s : CodeModel.State) : Prop where
-  /-- The program is not the System Program. -/
-  notSystem : ProgramNotSystem d
-  /-- The pairing laws hold. -/
-  laws : PairingLaws C.e
-  /-- The hashes are the spec's. -/
-  hashes : HashesAgree d
-  /-- Every rent amount is positive. -/
+    (sysvarRent : Option (Nat → U64)) (oldState : CodeModel.State) : Prop where
+  /-- [assumption] Positive rent. -/
   rentPositive : RentIsPositive rent
-  /-- No PDA signs, and the circuit keeps the nullifiers distinct. -/
+  /-- [assumption] No PDA signs; the circuit keeps the nullifiers distinct. -/
   txAssumptions : TransactAssumptions d tx.ctx tx.args.proof
-  /-- The sysvar's rent is the spec's. -/
+  /-- [assumption] Same rent as the spec. -/
   sameRent : SameRent rent sysvarRent
-  /-- A code run from genesis reached `s`. -/
-  reachable : CodeModel.Reachable d s
-  /-- No address collision occurs. -/
-  noCollision : ¬ AddressCollision d {tx.args.proof}
+  /-- [premise] A code run reached `oldState`, starting where the program owns no account. -/
+  reachable : CodeModel.Reachable d oldState
 
-/-- `RunSoundHypotheses d rent C s₀ steps sₙ`: every hypothesis of `run_sound` holds
-    for the code run `steps` from `s₀` to `sₙ`, and no address collision occurs. -/
+/-- `RunSoundHypotheses d rent C s₀ steps sₙ`: the hypotheses of `run_sound` for the code run
+    `steps` from `s₀` to `sₙ`. -/
 structure RunSoundHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
     (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (s₀ : CodeModel.State)
     (steps : List RunStep) (sₙ : CodeModel.State) : Prop where
-  /-- The program is not the System Program. -/
-  notSystem : ProgramNotSystem d
-  /-- The pairing laws hold. -/
-  laws : PairingLaws C.e
-  /-- The hashes are the spec's. -/
-  hashes : HashesAgree d
-  /-- `TransactAssumptions` holds for every `transact` instruction of the code run. -/
+  /-- [assumption] As in `transact_sound`, for every `transact` instruction of the code run. -/
   everyTxAssumptions : TransactAssumptionsInRun d steps
-  /-- Every program instruction of the code run sees the spec's rent. -/
+  /-- [assumption] Every instruction sees the spec's rent. -/
   sameRent : SameRentInRun rent steps
-  /-- `s₀` is a genesis state: the program owns no account. -/
+  /-- [premise] At `s₀` the program owns no account. -/
   genesis : CodeModel.Genesis d.programId s₀
-  /-- The steps form a code run from `s₀` to `sₙ`. -/
+  /-- [premise] `steps` is a code run from `s₀` to `sₙ` (the Code Model's `Run`, with its
+      states). -/
   codeRun : CodeRun d s₀ steps sₙ
-  /-- No address collision occurs. -/
-  noCollision : ¬ AddressCollision d (proofsIn steps)
 
-/-- `TransactCompleteHypotheses d rent C tx sysvarRent s`: every hypothesis of
-    `transact_complete_except_L1_A0` holds for the `transact` instruction `tx`, with the `Rent`
-    sysvar `sysvarRent`, in the chain state `s`, except the exclusions of L1 and A0, and no address
-    collision occurs. -/
+/-- `TransactCompleteHypotheses d rent C tx sysvarRent oldState`: the hypotheses of
+    `transact_complete_except_L1_A0` for the `transact` instruction `tx`, with the `Rent` sysvar
+    `sysvarRent`, in the chain state `oldState`, except the exclusions of L1 and A0. -/
 structure TransactCompleteHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
     (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (tx : TransactTx)
-    (sysvarRent : Option (Nat → U64)) (s : CodeModel.State) : Prop where
-  /-- The program is not the System Program. -/
-  notSystem : ProgramNotSystem d
-  /-- The pairing laws hold. -/
-  laws : PairingLaws C.e
-  /-- The hashes are the spec's. -/
-  hashes : HashesAgree d
-  /-- The hash and the syscalls return values. -/
+    (sysvarRent : Option (Nat → U64)) (oldState : CodeModel.State) : Prop where
+  /-- [assumption] The hash and syscalls return values. -/
   crypto : CryptoSucceeds d.crypto C
-  /-- `usize` is 64 bits, and every rent amount is positive. -/
+  /-- [assumption] 64-bit `usize`, positive rent. -/
   runtime : RuntimeFacts rent
-  /-- Only the program creates accounts at its addresses. -/
-  pdas : PdasOnlyByProgram d s
-  /-- The sysvar's rent is the spec's. -/
+  /-- [assumption] Only the program creates accounts at its addresses. -/
+  pdas : PdasOnlyByProgram d oldState
+  /-- [assumption] Same rent as the spec. -/
   sameRent : SameRent rent sysvarRent
-  /-- The signer is a plain system account. -/
-  signerPlain : SignerIsPlain s tx.accounts
-  /-- The program is initialized. -/
-  initialized : Initialized d s
-  /-- A code run from genesis reached `s`. -/
-  reachable : CodeModel.Reachable d s
-  /-- The right accounts are listed. -/
+  /-- [design: not modelled] The signer is a plain system account, so it can pay. -/
+  signerPlain : SignerIsPlain oldState tx.accounts
+  /-- [premise] The program is initialized. -/
+  initialized : Initialized d oldState
+  /-- [premise] A code run reached `oldState`, starting where the program owns no account. -/
+  reachable : CodeModel.Reachable d oldState
+  /-- [premise] The right accounts are listed in the instruction's account slots. -/
   accounts : AccountsListed d tx.accounts tx.args.proof
-  /-- No address collision occurs. -/
-  noCollision : ¬ AddressCollision d {tx.args.proof}
 
-/-- `RunCompleteHypotheses d rent C params specRun`: every hypothesis of
-    `run_complete_except_L1_A0` holds for the spec run `specRun` from `initWorld params`, except
-    the exclusions of L1 and A0, and no address collision occurs. -/
+/-- `RunCompleteHypotheses d rent C params`: the hypotheses of `run_complete_except_L1_A0` for
+    spec runs from `initWorld params`, except the exclusions of L1 and A0. -/
 structure RunCompleteHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
-    (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (params : Spec.InitParams)
-    (specRun : SpecRun C params) : Prop where
-  /-- The program is not the System Program. -/
-  notSystem : ProgramNotSystem d
-  /-- The pairing laws hold. -/
-  laws : PairingLaws C.e
-  /-- The hashes are the spec's. -/
-  hashes : HashesAgree d
-  /-- The hash and the syscalls return values. -/
+    (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (params : Spec.InitParams) :
+    Prop where
+  /-- [assumption] The hash and syscalls return values. -/
   crypto : CryptoSucceeds d.crypto C
-  /-- `usize` is 64 bits, and every rent amount is positive. -/
+  /-- [assumption] 64-bit `usize`, positive rent. -/
   runtime : RuntimeFacts rent
-  /-- `params` are this deployment's, mapped (`toDeploymentData`). -/
+  /-- [premise] `params` are this deployment's, mapped (`toDeploymentData`). -/
   deployment : params.deploymentData = toDeploymentData d rent
-  /-- No address collision occurs. -/
-  noCollision :
-    ¬ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof? tx = some proof}
 
 /-- `LivenessCodeHypotheses d rent C s`: the hypotheses that G3a and G3b for the code
     (`CodeModelStatements.lean`) take about the deployment and the chain state `s`. Those about

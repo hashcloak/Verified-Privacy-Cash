@@ -10,18 +10,18 @@ of 1). Every hypothesis of `run_sound` holds, and every spec run of the code run
 lamport as donated: `r.donated = 1` (`toy_donation_nonvacuous`). So the `.env` case of
 `run_sound` is exercised, from `EnvStep` to the spec's `poolGains` and `Run.donated`. -/
 
-namespace Connection.Toy
+namespace Connection.Example
 open zkcash_core
-attribute [local instance] toyPoseidon toySpecSha toySpecGroups toySpecG1Group
-  toySpecG1Module toySpecGTGroup toySpecPairing toySpecDeployment
+attribute [local instance] poseidon specSha specGroups specG1Group
+  specG1Module specGTGroup specPairing specDeployment
 
 /-- **A donation is an outside action**: from a state where the pool holds 1 lamport and no
     account outside the program holds program data, raising the pool to 2 lamports is an
     `EnvStep`. -/
 theorem toy_donation_env {s₁ : State} {token : admin.TreeTokenAccount}
-    (hK : s₁ tokenA = ⟨1#u64, toyD.programId, .treeToken token⟩)
-    (hnp : ∀ k, (s₁ k).owner ≠ toyD.programId → (s₁ k).data.isProgramData = false) :
-    EnvStep toyD.programId s₁ (s₁.set tokenA ⟨2#u64, toyD.programId, .treeToken token⟩) := by
+    (hK : s₁ tokenA = ⟨1#u64, deployment.programId, .treeToken token⟩)
+    (hnp : ∀ k, (s₁ k).owner ≠ deployment.programId → (s₁ k).data.isProgramData = false) :
+    EnvStep deployment.programId s₁ (s₁.set tokenA ⟨2#u64, deployment.programId, .treeToken token⟩) := by
   intro k
   by_cases hk : k = tokenA
   · subst hk
@@ -35,22 +35,22 @@ theorem toy_donation_env {s₁ : State} {token : admin.TreeTokenAccount}
     `run_sound`, and every spec run of it counts 1 lamport as donated. -/
 theorem toy_donation_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
-      Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧ ProgramNotSystem toyD ∧
-      PairingLaws toyC.e ∧ HashesAgree toyD ∧
-      TransactAssumptionsInRun toyD steps ∧
-      ¬ AddressCollision toyD (proofsIn steps) ∧
-      SameRentInRun toyRent steps ∧ (∃ step ∈ steps, step.event = .env) ∧
+      Genesis deployment.programId s₀ ∧ CodeRun deployment s₀ steps s ∧ ProgramNotSystem deployment ∧
+      PairingLaws contracts.e ∧ HashesAgree deployment ∧
+      TransactAssumptionsInRun deployment steps ∧
+      ¬ AddressCollision deployment (proofsIn steps) ∧
+      SameRentInRun rent steps ∧ (∃ step ∈ steps, step.event = .env) ∧
       ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-        r.IsSpecRunOf toyD toyRent steps → r.donated = 1 := by
+        r.IsSpecRunOf deployment rent steps → r.donated = 1 := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, hTm,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
-  have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
+  have hpid : deployment.programId ≠ systemProgram := by unfold deployment; decide +kernel
   obtain ⟨-, g2, -, g4, -, g6, -⟩ := addr_facts
-  have h1 : step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s₁, []) := by
-    show (do let s' ← execInitialize toyD toyS0 toyTx toyInitA; pure (s', [])) = _
+  have h1 : step deployment toyS0 txEnv (.initialize toyInitA) = .ok (s₁, []) := by
+    show (do let s' ← execInitialize deployment toyS0 txEnv toyInitA; pure (s', [])) = _
     rw [hinit]; rfl
   -- the donation
-  have hnp : ∀ k, (s₁ k).owner ≠ toyD.programId → (s₁ k).data.isProgramData = false := by
+  have hnp : ∀ k, (s₁ k).owner ≠ deployment.programId → (s₁ k).data.isProgramData = false := by
     intro k hk
     by_cases e1 : k = treeA
     · subst e1; rw [hT] at hk; exact absurd rfl hk
@@ -61,8 +61,8 @@ theorem toy_donation_nonvacuous :
     by_cases e4 : k = pk 1#u8
     · subst e4; rw [hP]; rfl
     rw [hO k e1 e2 e3 e4]; unfold toyS0; rw [if_neg e4]; rfl
-  set s₁d := s₁.set tokenA ⟨2#u64, toyD.programId, .treeToken token⟩ with hs₁d
-  have henv : EnvStep toyD.programId s₁ s₁d := toy_donation_env hK hnp
+  set s₁d := s₁.set tokenA ⟨2#u64, deployment.programId, .treeToken token⟩ with hs₁d
+  have henv : EnvStep deployment.programId s₁ s₁d := toy_donation_env hK hnp
   -- the deposit, from the state after the donation
   have hO₁ : ∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → s₁d k = toyS0 k :=
     fun k e1 e2 e3 e4 => by rw [hs₁d, State.set_other _ _ e2]; exact hO k e1 e2 e3 e4
@@ -94,13 +94,13 @@ theorem toy_donation_nonvacuous :
     have hrent : params.rentExemptMin = _ := deployment_rentExemptMin hr.deployment
     -- the spec sees the pool's balance before the deposit: 2 lamports
     -- the deposit is step 2, after the donation
-    have h0 : (r.updatedValues 0).balances (toPubkey toyD.poolAddress) = s₁d.lamports toyD.poolAddress := by
+    have h0 : (r.updatedValues 0).balances (toPubkey deployment.poolAddress) = s₁d.lamports deployment.poolAddress := by
       rw [hr.updatedValues_eq s₂ 0 (by rw [htxs]; exact Nat.zero_lt_one)]
-      show s₁d.lamports (fromPubkey (toPubkey toyD.poolAddress)) = _
+      show s₁d.lamports (fromPubkey (toPubkey deployment.poolAddress)) = _
       rw [fromPubkey_toPubkey]
-    have hb : s₁d.lamports toyD.poolAddress = 2 := by
+    have hb : s₁d.lamports deployment.poolAddress = 2 := by
       unfold PrivacyCash.Model.State.lamports
-      rw [show toyD.poolAddress = tokenA from rfl, hs₁d, State.set_same]; rfl
+      rw [show deployment.poolAddress = tokenA from rfl, hs₁d, State.set_same]; rfl
     rw [hb] at h0
     have hlen : r.txs.length = 1 := by rw [htxs]; rfl
     -- the spec's start world has the pool at its rent, 1 lamport
@@ -110,4 +110,4 @@ theorem toy_donation_nonvacuous :
     rw [← hpool] at h0
     rw [h0, hrent]; rfl
 
-end Connection.Toy
+end Connection.Example

@@ -87,7 +87,8 @@ account checks and `init`s, then the handler, then the runtime's lamport check.
 - **Completeness fails: findings L1 and A0.** `step` rejects two kinds of `transact` instruction
   whose spec transaction the spec allows; `Findings.lean` gives a counterexample for each.
   - **L1:** an internal transfer (external amount zero).
-  - **A0:** a proof whose `proof_a` is the 64 zero bytes (the identity point).
+  - **A0:** a proof whose `proof_a` is the 64 zero bytes (the identity point). No practical
+    impact: such proofs exist, but no one can produce one (`Findings.lean`).
 
 The spec's security goals stated of the code, which follow from these theorems, are in
 `Connection/CodeModelStatements.lean`.-/
@@ -101,7 +102,8 @@ variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
 /-! ## The connection theorems
 
 Every theorem below assumes the following about the deployment `d` (they are its first
-arguments):
+arguments). Its own hypotheses come after its inputs, as one structure from `Hypotheses.lean`
+(one labelled field per hypothesis).
 -/
 
 variable {d : CodeModel.Deployment}                        -- [input] the deployed program
@@ -132,19 +134,15 @@ theorem transact_sound
                                                            --   (core-model's `TxEnv.minimumBalance`: an `Option`
                                                            --   because `Rent::get()` can fail)
     {oldState : CodeModel.State}                           -- [input] the chain state before the instruction
-    (rentPositive : RentIsPositive rent)                   -- [assumption] positive rent
-    (txAssumptions : TransactAssumptions d tx.ctx tx.args.proof)
-                                                           -- [assumption] no PDA signs; the circuit keeps
-                                                           --   the nullifiers distinct
-    (sameRent : SameRent rent sysvarRent)                  -- [assumption] same rent as the spec
-    (reachable : CodeModel.Reachable d oldState) :         -- [premise] a code run reached `oldState`, starting
-                                                           --   where the program owns no account
+    (hyps : TransactSoundHypotheses d rent C tx sysvarRent oldState) :
+                                                           -- its hypotheses (`Hypotheses.lean`)
     withSyscallSpec C in
     TransactSound d rent tx sysvarRent oldState            -- 1a's claim: if `step` accepts, with new state
                                                            --   `newState`, the spec's `transact` holds from
                                                            --   `oldState` to `newState`, all mapped
       ∨ AddressCollision d {tx.args.proof} :=              -- or a break: an address collision
-  transact_sound_of notSystem C laws hashes rentPositive txAssumptions sameRent reachable
+  transact_sound_of notSystem C laws hashes hyps.rentPositive hyps.txAssumptions
+    hyps.sameRent hyps.reachable
 
 
 /-! ### 1b. Soundness over runs: every code run is a spec run
@@ -187,13 +185,7 @@ theorem codeRun_iff_run
 theorem run_sound
     {s₀ sₙ : CodeModel.State}                              -- [input] genesis and the chain state reached
     {steps : List RunStep}                                 -- [input] the steps to `sₙ`
-    (everyTxAssumptions : TransactAssumptionsInRun d steps) -- [assumption] as in `transact_sound`,
-                                                           --   for every `transact` instruction of the code run
-    (sameRent : SameRentInRun rent steps)                  -- [assumption] every instruction sees the
-                                                           --   spec's rent
-    (genesis : CodeModel.Genesis d.programId s₀)           -- [premise] at `s₀` the program owns no account
-    (codeRun : CodeRun d s₀ steps sₙ) :                    -- [premise] `steps` is a code run from `s₀` to `sₙ`
-                                                           --   (the Code Model's `Run`, with its states)
+    (hyps : RunSoundHypotheses d rent C s₀ steps sₙ) :     -- its hypotheses (`Hypotheses.lean`)
     withSyscallSpec C in
     -- Either the program was never initialized,
     NotInitialized d steps sₙ
@@ -221,7 +213,8 @@ theorem run_sound
            ∧ (∀ step ∈ split.others, step.AllowedBetweenTransacts d rent))
     -- or an address collision occurred.
     ∨ AddressCollision d (proofsIn steps) :=
-  run_sound_of notSystem C laws hashes everyTxAssumptions sameRent genesis codeRun
+  run_sound_of notSystem C laws hashes hyps.everyTxAssumptions hyps.sameRent
+    hyps.genesis hyps.codeRun
 
 omit notSystem laws hashes [Spec.PoseidonHashes] [Spec.Sha] in
 /-- **The split is the code run, cut at its `transact` instructions.** Joined, the pieces of
@@ -254,25 +247,15 @@ with the spec's result; likewise for runs. It fails exactly for findings L1 and 
     maps to the spec's world after the spec transaction (`TransactComplete`). Or an address
     collision occurs (`AddressCollision`). Excluded, as it fails there:
     - **L1:** a zero external amount (an internal transfer);
-    - **A0:** `proof_a` is the 64 zero bytes. -/
+    - **A0:** `proof_a` is the 64 zero bytes (no practical impact: `Findings.lean`). -/
 theorem transact_complete_except_L1_A0
     {tx : TransactTx}                                      -- [input] the `transact` instruction as sent: signers, accounts, data
     {sysvarRent : Option (Nat → U64)}                      -- [input] the `Rent` sysvar the runtime gives it
                                                            --   (core-model's `TxEnv.minimumBalance`: an `Option`
                                                            --   because `Rent::get()` can fail)
     {oldState : CodeModel.State}                           -- [input] the chain state before the instruction
-    (crypto : CryptoSucceeds d.crypto C)                   -- [assumption] the hash and syscalls return values
-    (runtime : RuntimeFacts rent)                          -- [assumption] 64-bit `usize`, positive rent
-    (pdas : PdasOnlyByProgram d oldState)                  -- [assumption] only the program creates
-                                                           --   accounts at its addresses
-    (sameRent : SameRent rent sysvarRent)                  -- [assumption] same rent as the spec
-    (signerPlain : SignerIsPlain oldState tx.accounts)     -- [design: not modelled] the signer is a plain
-                                                           --   system account, so it can pay
-    (initialized : Initialized d oldState)                 -- [premise] the program is initialized
-    (reachable : CodeModel.Reachable d oldState)           -- [premise] a code run reached `oldState`, starting
-                                                           --   where the program owns no account
-    (accounts : AccountsListed d tx.accounts tx.args.proof) -- [premise] the right accounts are listed in the
-                                                           --   instruction's account slots
+    (hyps : TransactCompleteHypotheses d rent C tx sysvarRent oldState)
+                                                           -- its hypotheses (`Hypotheses.lean`)
     (notL1 : tx.args.extAmount.val ≠ 0)                    -- [finding L1] excluded
     (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) : -- [finding A0] excluded
     -- If the spec allows this spec transaction,
@@ -283,8 +266,8 @@ theorem transact_complete_except_L1_A0
       TransactComplete d rent tx sysvarRent oldState
       -- or an address collision occurred.
       ∨ AddressCollision d {tx.args.proof} :=
-  transact_complete_of notSystem C laws hashes crypto runtime pdas sameRent signerPlain
-    initialized reachable accounts notL1 notA0
+  transact_complete_of notSystem C laws hashes hyps.crypto hyps.runtime hyps.pdas
+    hyps.sameRent hyps.signerPlain hyps.initialized hyps.reachable hyps.accounts notL1 notA0
 
 /-! ### 2b. Completeness over runs: every spec run is a code run -/
 
@@ -309,14 +292,11 @@ theorem transact_complete_except_L1_A0
     2a's `SignerIsPlain` and `PdasOnlyByProgram` are not needed. Excluded, as it fails there
     (`Findings.lean`):
     - **L1:** a zero external amount (an internal transfer);
-    - **A0:** `proof_a` is the 64 zero bytes. -/
+    - **A0:** `proof_a` is the 64 zero bytes (no practical impact: `Findings.lean`). -/
 theorem run_complete_except_L1_A0
     {params : Spec.InitParams}                             -- [input] the spec's start (`initWorld params`)
-    (crypto : CryptoSucceeds d.crypto C)                   -- [assumption] the hash and syscalls return values
-    (runtime : RuntimeFacts rent)                          -- [assumption] 64-bit `usize`, positive rent
-    (specRun : SpecRun C params)                           -- a spec run...
-    (deployment : params.deploymentData = toDeploymentData d rent)
-                                                           -- [premise] ...of this deployment, mapped
+    (hyps : RunCompleteHypotheses d rent C params)         -- its hypotheses (`Hypotheses.lean`)
+    (specRun : SpecRun C params)                           -- [input] a spec run from `initWorld params`
     (notL1 : ∀ tx ∈ specRun.txs, tx.extAmt ≠ 0)            -- [finding L1] excluded
     (notA0 : ∀ tx ∈ specRun.txs,
       tx.π.A ≠ List.replicate 64 0) :                      -- [finding A0] excluded
@@ -351,7 +331,8 @@ theorem run_complete_except_L1_A0
     -- or an address collision occurred.
     ∨ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof? tx = some proof} :=
   or_collision
-    (run_complete_of notSystem C laws hashes crypto runtime specRun deployment notL1 notA0)
+    (run_complete_of notSystem C laws hashes hyps.crypto hyps.runtime specRun
+      hyps.deployment notL1 notA0)
 
 end
 

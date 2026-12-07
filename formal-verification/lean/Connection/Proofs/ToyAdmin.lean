@@ -10,26 +10,26 @@ admin instruction, the change is in the spec run (`IsSpecRunOf`): every spec run
 the code run maps to records it. So G5a and G5b for the code are not vacuous on an admin change
 (`toy_admin_change_nonvacuous`). -/
 
-namespace Connection.Toy
+namespace Connection.Example
 open zkcash_core
-attribute [local instance] toyPoseidon toySpecSha toySpecGroups toySpecG1Group
-  toySpecG1Module toySpecGTGroup toySpecPairing toySpecDeployment
+attribute [local instance] poseidon specSha specGroups specG1Group
+  specG1Module specGTGroup specPairing specDeployment
 
 /-- **The authority can change the deposit limit**: after the toy `initialize`,
     `update_deposit_limit` to 7 lamports, signed by the authority, is accepted, and only the tree's
     limit changes. -/
 theorem toy_admin_step {s₁ : State} {tree : merkle_tree.MerkleTreeAccount}
-    (hT : s₁ treeA = ⟨1#u64, toyD.programId, .treeAccount tree⟩) (hTb : tree.bump = 255#u8)
+    (hT : s₁ treeA = ⟨1#u64, deployment.programId, .treeAccount tree⟩) (hTb : tree.bump = 255#u8)
     (hauth : tree.authority = pk 1#u8) :
-    step toyD s₁ toyTx (.updateDepositLimit ⟨treeA, pk 1#u8⟩ 7#u64) =
-      .ok (s₁.set treeA ⟨1#u64, toyD.programId, .treeAccount { tree with max_deposit_amount := 7#u64 }⟩,
+    step deployment s₁ txEnv (.updateDepositLimit ⟨treeA, pk 1#u8⟩ 7#u64) =
+      .ok (s₁.set treeA ⟨1#u64, deployment.programId, .treeAccount { tree with max_deposit_amount := 7#u64 }⟩,
         []) := by
   have hd : (s₁ treeA).data = .treeAccount tree := by rw [hT]
-  have hv : UpdateDepositLimitAccountsValid toyD.toAddresses s₁ toyTx.toTxContext ⟨treeA, pk 1#u8⟩ tree := by
-    refine ⟨⟨⟨by rw [hT], hd⟩, ?_, hauth⟩, by simp [toyTx]⟩
-    show treeA = toyD.createProgramAddress (merkleTreeSeeds ++ [tree.bump])
+  have hv : UpdateDepositLimitAccountsValid deployment.toAddresses s₁ txEnv.toTxContext ⟨treeA, pk 1#u8⟩ tree := by
+    refine ⟨⟨⟨by rw [hT], hd⟩, ?_, hauth⟩, by simp [txEnv]⟩
+    show treeA = deployment.createProgramAddress (merkleTreeSeeds ++ [tree.bump])
     rw [hTb]; rfl
-  show (do let s' ← execUpdateDepositLimit toyD s₁ toyTx ⟨treeA, pk 1#u8⟩ 7#u64; pure (s', [])) = _
+  show (do let s' ← execUpdateDepositLimit deployment s₁ txEnv ⟨treeA, pk 1#u8⟩ 7#u64; pure (s', [])) = _
   unfold execUpdateDepositLimit
   simp only [hd]
   rw [if_neg (not_not.mpr hv), hT]
@@ -37,17 +37,17 @@ theorem toy_admin_step {s₁ : State} {tree : merkle_tree.MerkleTreeAccount}
 
 /-- The tree's authority after the toy `initialize` is the toy signer. -/
 theorem toy_init_authority {s₁ : State} {tree : merkle_tree.MerkleTreeAccount}
-    (hinit : execInitialize toyD toyS0 toyTx toyInitA = .ok s₁)
-    (hT : s₁ treeA = ⟨1#u64, toyD.programId, .treeAccount tree⟩) :
+    (hinit : execInitialize deployment toyS0 txEnv toyInitA = .ok s₁)
+    (hT : s₁ treeA = ⟨1#u64, deployment.programId, .treeAccount tree⟩) :
     tree.authority = pk 1#u8 := by
-  have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
+  have hpid : deployment.programId ≠ systemProgram := by unfold deployment; decide +kernel
   have hdist := singleton_pdas_distinct_of _ _ _ toy_fixed_addresses
   obtain ⟨-, params, -, hI, -, hcfg, -⟩ :=
-    init_between (rent := toyRent) hdist hpid rfl (toyTx_rentPositive _ rfl) (fun k h => toyGenesis k h.1) toyHashesAgree.zeroBytes_agree hinit
+    init_between (rent := rent) hdist hpid rfl (toyTx_rentPositive _ rfl) (fun k h => toyGenesis k h.1) toyHashesAgree.zeroBytes_agree hinit
   have h1 := params.limitAuthority_init
   rw [hcfg, hI] at h1
   have h2 : toPubkey tree.authority = toPubkey (pk 1#u8) := by
-    have htree : s₁.treeAccount toyD.treeAddress = tree := by
+    have htree : s₁.treeAccount deployment.treeAddress = tree := by
       show (match (s₁ treeA).data with | .treeAccount t => t | _ => _) = tree
       rw [hT]
     rw [← htree]
@@ -60,24 +60,24 @@ theorem toy_init_authority {s₁ : State} {tree : merkle_tree.MerkleTreeAccount}
     (`IsSpecRunOf`) records an admin change before its last transaction. -/
 theorem toy_admin_change_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
-      Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧ ProgramNotSystem toyD ∧
-      PairingLaws toyC.e ∧ HashesAgree toyD ∧
-      TransactAssumptionsInRun toyD steps ∧
-      ¬ AddressCollision toyD (proofsIn steps) ∧
-      SameRentInRun toyRent steps ∧ Initialized toyD s ∧
+      Genesis deployment.programId s₀ ∧ CodeRun deployment s₀ steps s ∧ ProgramNotSystem deployment ∧
+      PairingLaws contracts.e ∧ HashesAgree deployment ∧
+      TransactAssumptionsInRun deployment steps ∧
+      ¬ AddressCollision deployment (proofsIn steps) ∧
+      SameRentInRun rent steps ∧ Initialized deployment s ∧
       ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
-        r.IsSpecRunOf toyD toyRent steps → r.adminChangesUpTo r.txs.length ≠ [] := by
+        r.IsSpecRunOf deployment rent steps → r.adminChangesUpTo r.txs.length ≠ [] := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, -,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
-  have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
+  have hpid : deployment.programId ≠ systemProgram := by unfold deployment; decide +kernel
   obtain ⟨g1, g2, g3, g4, g5, -, -⟩ := addr_facts
-  have h1 : step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s₁, []) := by
-    show (do let s' ← execInitialize toyD toyS0 toyTx toyInitA; pure (s', [])) = _
+  have h1 : step deployment toyS0 txEnv (.initialize toyInitA) = .ok (s₁, []) := by
+    show (do let s' ← execInitialize deployment toyS0 txEnv toyInitA; pure (s', [])) = _
     rw [hinit]; rfl
   -- the admin change
   set tree₂ : merkle_tree.MerkleTreeAccount := { tree with max_deposit_amount := 7#u64 } with htree₂
-  set s₂ := s₁.set treeA ⟨1#u64, toyD.programId, .treeAccount tree₂⟩ with hs₂
-  have h2 : step toyD s₁ toyTx (.updateDepositLimit ⟨treeA, pk 1#u8⟩ 7#u64) = .ok (s₂, []) :=
+  set s₂ := s₁.set treeA ⟨1#u64, deployment.programId, .treeAccount tree₂⟩ with hs₂
+  have h2 : step deployment s₁ txEnv (.updateDepositLimit ⟨treeA, pk 1#u8⟩ 7#u64) = .ok (s₂, []) :=
     toy_admin_step hT hTb (toy_init_authority hinit hT)
   -- the deposit, from the state after the admin change
   have hO₂ : ∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → s₂ k = toyS0 k :=
@@ -92,11 +92,11 @@ theorem toy_admin_change_nonvacuous :
   -- the pool stays initialized
   have wf₁ := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.nil _)) hpid toyHashesAgree
   have wf₂ := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.nil _))) hpid toyHashesAgree
-  obtain ⟨hi₁, -⟩ := init_between (rent := toyRent) (singleton_pdas_distinct_of _ _ _ toy_fixed_addresses)
+  obtain ⟨hi₁, -⟩ := init_between (rent := rent) (singleton_pdas_distinct_of _ _ _ toy_fixed_addresses)
     hpid rfl (toyTx_rentPositive _ rfl) (fun k h => toyGenesis k h.1) toyHashesAgree.zeroBytes_agree hinit
   obtain ⟨s₂', h2', h2e⟩ := PrivacyCash.Model.Except.bind_ok h2
   cases h2e
-  obtain ⟨hi₂, -, -⟩ := udl_between (rent := toyRent) wf₁ hi₁ h2'
+  obtain ⟨hi₂, -, -⟩ := udl_between (rent := rent) wf₁ hi₁ h2'
   have hi₃ := transact_initialized wf₂ hi₂ h3
   refine ⟨toyS0, s₃, _, toyGenesis,
     .program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.program h3 toyTx_rentPositive (.nil _))), toyProgramNotSystem, toyLaws, toyHashesAgree,
@@ -123,4 +123,4 @@ theorem toy_admin_change_nonvacuous :
     rw [hr.updatedValues_eq s₃ 0 (by rw [hlen]; decide)]
     simp [adminChangesBefore, stepsBetweenTransacts, RunStep.isTransact, adminChangesOf, toMappedStepKind]
 
-end Connection.Toy
+end Connection.Example

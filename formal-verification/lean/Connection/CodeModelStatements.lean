@@ -291,9 +291,9 @@ insecure example deployment:
 section
 -- The spec's hashes, groups, pairing, key and SOL mint are the example deployment's, as the
 -- theorems fix them (`syscallGroups`, `syscallPairing`, `programDeployment`).
-attribute [local instance] Toy.toyPoseidon Toy.toySpecSha Toy.toySpecGroups Toy.toySpecG1Group
-  Toy.toySpecG1Module Toy.toySpecGTGroup Toy.toySpecPairing
-  Toy.toySpecDeployment
+attribute [local instance] Example.poseidon Example.specSha Example.specGroups Example.specG1Group
+  Example.specG1Module Example.specGTGroup Example.specPairing
+  Example.specDeployment
 
 /-- **G5a and G5b for the code are not vacuous on an admin change**: the code run `initialize`,
     `update_deposit_limit` signed by the authority, then a deposit of 2 lamports, meets every
@@ -302,14 +302,17 @@ theorem admin_change_nonvacuous :
     ∃ (s₀ sₙ : CodeModel.State) (steps : List RunStep),
       -- every hypothesis of `run_sound`, for the example deployment, and no address
       -- collision
-      RunSoundHypotheses Toy.toyD Toy.toyRent Toy.toyC s₀ steps sₙ
+      ProgramNotSystem Example.deployment ∧ PairingLaws Example.contracts.e
+      ∧ HashesAgree Example.deployment
+      ∧ RunSoundHypotheses Example.deployment Example.rent Example.contracts s₀ steps sₙ
+      ∧ ¬ AddressCollision Example.deployment (proofsIn steps)
       -- the program is initialized
-      ∧ Initialized Toy.toyD sₙ
+      ∧ Initialized Example.deployment sₙ
       -- its mapped spec run records an admin change
       ∧ ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params)),
-          specRun.IsSpecRunOf Toy.toyD Toy.toyRent steps →
+          specRun.IsSpecRunOf Example.deployment Example.rent steps →
           specRun.adminChangesUpTo specRun.txs.length ≠ [] :=
-  Toy.examples_admin_change_nonvacuous
+  Example.examples_admin_change_nonvacuous
 
 /-- **G3a and G3b for the code are not vacuous, with a real spend the code accepts**: after
     `initialize` and a deposit of 2 lamports, for every way to withdraw 2 lamports
@@ -322,9 +325,9 @@ theorem liveness_code_nonvacuous
       (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness),
       -- the hypotheses of the section, for the example deployment
-      LivenessCodeHypotheses Toy.toyD Toy.toyRent Toy.toyC s
+      LivenessCodeHypotheses Example.deployment Example.rent Example.contracts s
       -- the hypotheses of G3a and G3b for the code about the run
-      ∧ toWorld? Toy.toyD Toy.toyRent s = some specRun.final
+      ∧ toWorld? Example.deployment Example.rent s = some specRun.final
       ∧ specRun.WitnessesFor wit
       -- for every way to withdraw 2 lamports
       ∧ ∀ payout feeAmount : ℕ,
@@ -333,7 +336,7 @@ theorem liveness_code_nonvacuous
           (inputs : Spec.TxInputs),
           toInputs? tx = some inputs
           -- the hypotheses of G3a for the code about the `transact` instruction
-          ∧ ReachesProgram Toy.toyD s tx.accounts tx.args.proof ∧ SameRent Toy.toyRent sysvarRent
+          ∧ ReachesProgram Example.deployment s tx.accounts tx.args.proof ∧ SameRent Example.rent sysvarRent
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend specRun wit inputs witness k
           ∧ Spec.LimitsNotHit specRun.final inputs
@@ -343,8 +346,8 @@ theorem liveness_code_nonvacuous
           ∧ witness.inAmt 0 + witness.inAmt 1 = ((2 : ℕ) : Spec.F)
           ∧ inputs.extAmt = -(payout : ℤ) ∧ inputs.f = feeAmount
           -- the code accepts it
-          ∧ Accepts Toy.toyD s (tx.env sysvarRent) tx.instruction :=
-  Toy.examples_liveness_code_nonvacuous h64
+          ∧ Accepts Example.deployment s (tx.env sysvarRent) tx.instruction :=
+  Example.examples_liveness_code_nonvacuous h64
 
 end
 

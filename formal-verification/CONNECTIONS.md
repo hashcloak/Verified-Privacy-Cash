@@ -81,8 +81,8 @@ Details and recommendations: `FINDINGS.md`. Lean: `Findings.lean`.
 
 | ID | What | Effect on the results |
 |---|---|---|
-| L1 | the code rejects `extAmt = 0`, the internal transfer the docs describe | excluded from completeness and G3a; counterexample `transact_complete_fails_for_internal_transfer` |
-| A0 | the code rejects a proof whose `proof_a` is 64 zero bytes (the syscalls read it as the identity; arkworks rejects it) | excluded from completeness, G3a, G3b; counterexample `transact_complete_fails_for_zero_proof_a` |
+| L1 | the code rejects `extAmt = 0`, the internal transfer the docs describe | excluded from completeness and G3a; `L1_spec_allows_code_rejects` |
+| A0 | `proof_a` and `proof_c` are decoded with different encodings: the code rejects a `proof_a` of 64 zero bytes (arkworks), which the syscalls read as the identity. No practical impact: such proofs exist but cannot be produced | excluded from completeness, G3a, G3b; `A0_spec_allows_code_rejects` |
 
 Where the docs are silent, the spec adds rules marked ADDED MANUALLY; `REPORT_NOTES.md`
 ("Additions to the documentation") lists them as documentation the authors should add.

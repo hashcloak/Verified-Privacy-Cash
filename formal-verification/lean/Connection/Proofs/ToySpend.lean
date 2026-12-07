@@ -13,12 +13,12 @@ non-zero amount (`toy_spend_nonvacuous`). The deposit and the withdrawal each sa
 hypothesis of `transact_sound` (`toy_transact_nonvacuous`).
 
 The code never computes `H1`, `H3`, `H4` (only the circuit does), so the toy chooses them
-(`toyPoseidon`: `H1` the identity, `H3`, `H4` sums) such that witnesses exist for the
+(`poseidon`: `H1` the identity, `H3`, `H4` sums) such that witnesses exist for the
 nullifiers and commitments the toy transactions send. -/
 
-namespace Connection.Toy
+namespace Connection.Example
 open zkcash_core
-attribute [local instance] toyPoseidon toySpecSha
+attribute [local instance] poseidon specSha
 
 /-! ## The withdrawal's bytes and accounts -/
 
@@ -54,10 +54,10 @@ def spendProof : transact.Proof :=
 
 def wdExt : I64 := (-1)#i64
 
-def nf0W : Pubkey := toyD.pda (nullifier0Seeds two32)
-def nf1W : Pubkey := toyD.pda (nullifier1Seeds three32)
-def nf2W : Pubkey := toyD.pda (nullifier0Seeds three32)
-def nf3W : Pubkey := toyD.pda (nullifier1Seeds two32)
+def nf0W : Pubkey := deployment.pda (nullifier0Seeds two32)
+def nf1W : Pubkey := deployment.pda (nullifier1Seeds three32)
+def nf2W : Pubkey := deployment.pda (nullifier0Seeds three32)
+def nf3W : Pubkey := deployment.pda (nullifier1Seeds two32)
 
 /-- The withdrawal's accounts: as the deposit's, with the new nullifiers' addresses. -/
 def spendA : TransactAccounts :=
@@ -136,7 +136,7 @@ theorem toy_append_history (c : Spec.F) (T : Spec.Tree) :
   split_ifs <;> rfl
 
 theorem dep_relation :
-    Spec.RelationS (toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).pubInputs depWit where
+    Spec.RelationS (toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩).pubInputs depWit where
   outputCommitmentIntegrity := by
     intro j
     fin_cases j <;>
@@ -163,7 +163,7 @@ theorem dep_relation :
     intro j; fin_cases j <;> simp [depWit, hval]
 
 theorem spend_relation {ext : I64} {fee : U64} :
-    Spec.RelationS (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).pubInputs spendWit where
+    Spec.RelationS (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).pubInputs spendWit where
   outputCommitmentIntegrity := by
     intro j
     fin_cases j <;>
@@ -197,7 +197,7 @@ theorem spend_pre (sB : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount) (con
     (hTn : tree₂.next_index.val = 2) (hwr : config.withdrawal_fee_rate.val = 25)
     (hpoolB : (sB tokenA).lamports.val = 3) (hrecB : (sB (pk 3#u8)).lamports.val = 0)
     (hfeeB : (sB (pk 4#u8)).lamports.val = 0) {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
-    HandlerPre Unit Unit Unit toyTx.signers toyCrypto toyC spendA sB 1#u64 tree₂ config ∅ (handlerAddr spendA)
+    HandlerPre Unit Unit Unit txEnv.signers toyCrypto contracts spendA sB 1#u64 tree₂ config ∅ (handlerAddr spendA)
       spendProof ext fee
       emptySlice emptySlice := by
   unfold HandlerPre
@@ -205,27 +205,27 @@ theorem spend_pre (sB : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount) (con
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hTP, -⟩ := dep_addr
   obtain ⟨w0t, w0P, w0c, w01, -, -, w1t, w1P, w1c, w11, -, -, w0n1, -⟩ := spend_addr
   obtain ⟨tP, -, cP, -⟩ := addr_facts
-  have hfacts := handlerAddr_facts toyTx.signers spendA spendProof ext fee emptySlice emptySlice sB 1#u64
+  have hfacts := handlerAddr_facts txEnv.signers spendA spendProof ext fee emptySlice emptySlice sB 1#u64
     tree₂ config ∅ w0n1 w0P w1P (Ne.symm w01) (Ne.symm w11) (Ne.symm hTP) w0t w0c w1t w1c (Ne.symm tP)
     (Ne.symm cP) rfl
-  have hdec := decode_toInputs (signers := toyTx.signers) toyC spendProof spendA ext 0#u64 emptySlice emptySlice
+  have hdec := decode_toInputs (signers := txEnv.signers) contracts spendProof spendA ext 0#u64 emptySlice emptySlice
     toy_alpha_decodes rfl toy_zeros_decodes
-  have he : (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).extAmt = ext.val := rfl
-  have hf : (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).f = fee.val := rfl
+  have he : (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).extAmt = ext.val := rfl
+  have hf : (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).f = fee.val := rfl
   have h3P : pk 3#u8 ≠ tokenA := by unfold tokenA; decide +kernel
   have h4P : pk 4#u8 ≠ tokenA := by unfold tokenA; decide +kernel
   have hpool : (handlerWorld spendA sB 1#u64 tree₂ config ∅ (handlerAddr spendA)).state.pool = toPubkey tokenA := rfl
   have hnr : (handlerWorld spendA sB 1#u64 tree₂ config ∅ (handlerAddr spendA)).nullifierRent = 0 := rfl
-  have hA : (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).A = toPubkey (pk 3#u8) := rfl
-  have hs : (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).s = toPubkey (pk 1#u8) := rfl
-  have ht : (toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).t = toPubkey (pk 4#u8) := rfl
+  have hA : (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).A = toPubkey (pk 3#u8) := rfl
+  have hs : (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).s = toPubkey (pk 1#u8) := rfl
+  have ht : (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩).t = toPubkey (pk 4#u8) := rfl
   have hpb : (handlerWorld spendA sB 1#u64 tree₂ config ∅ (handlerAddr spendA)).balances (toPubkey tokenA) = 3 := by
     show (sB (fromPubkey (toPubkey tokenA))).lamports.val = 3
     rw [fromPubkey_toPubkey, hpoolB]
-  refine @Spec.transactPreconditions.mk _ (syscallGroups toyC) (inferInstanceAs (AddCommGroup Unit))
+  refine @Spec.transactPreconditions.mk _ (syscallGroups contracts) (inferInstanceAs (AddCommGroup Unit))
     (inferInstanceAs (Module Spec.F Unit))
     (inferInstanceAs (CommGroup Unit))
-    (syscallPairing toyC) (programDeployment toyC) _ _
+    (syscallPairing contracts) (programDeployment contracts) _ _
     ?_ ?_ ?_ ?_ ⟨_, hdec, rfl⟩ ?_ ?_ hfacts.1 ?_ ?_ ?_ ?_ hfacts.2 ?_ ?_ ?_ ?_ ?_ ?_ (by unfold Spec.mintIsSol; rfl)
   · -- the root: the deposit's last append stored the root `1`
     show Spec.rootBytesKnown (toTree tree₂) (toBytes one32.val)
@@ -297,9 +297,9 @@ theorem spend_pre (sB : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount) (con
 /-- **The withdrawal is accepted by `step`**, from the state after the deposit. -/
 theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount) (token : admin.TreeTokenAccount)
     (config : admin.GlobalConfig) (c : Spec.F)
-    (hT : s₂ treeA = ⟨1#u64, toyD.programId, .treeAccount tree₂⟩)
-    (hK : s₂ tokenA = ⟨3#u64, toyD.programId, .treeToken token⟩)
-    (hC : s₂ configA = ⟨1#u64, toyD.programId, .globalConfig config⟩)
+    (hT : s₂ treeA = ⟨1#u64, deployment.programId, .treeAccount tree₂⟩)
+    (hK : s₂ tokenA = ⟨3#u64, deployment.programId, .treeToken token⟩)
+    (hC : s₂ configA = ⟨1#u64, deployment.programId, .globalConfig config⟩)
     (hP : s₂ (pk 1#u8) = ⟨993#u64, systemProgram, .empty⟩)
     (hO : ∀ k, k ≠ treeA → k ≠ tokenA → k ≠ configA → k ≠ pk 1#u8 → k ≠ nf0A → k ≠ nf1A → s₂ k = toyS0 k)
     (hshape : TreeShape tree₂) (hroots : ∀ j : Fin 100, Canonical tree₂.root_history.val[j.val]!)
@@ -308,7 +308,7 @@ theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount)
     (hTb : tree₂.bump = 255#u8) (hkb : token.bump = 255#u8) (hcb : config.bump = 255#u8)
     (hdr : config.deposit_fee_rate.val = 0) (hwr : config.withdrawal_fee_rate.val = 25)
     (hmr : config.fee_error_margin.val = 500) {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
-    ∃ s' events, step toyD s₂ toyTx (.transact spendA spendProof ext fee emptySlice emptySlice)
+    ∃ s' events, step deployment s₂ txEnv (.transact spendA spendProof ext fee emptySlice emptySlice)
       = .ok (s', events) := by
   obtain ⟨w01, w02, w03, w04, w05, w06, w11, w12, w13, w14, w15, w16, w0n1, w21, w22, w23, w24, w25, w26,
     w31, w32, w33, w34, w35, w36, p30, p31, q40, q41, p3a, p3b⟩ := spend_addr
@@ -326,14 +326,14 @@ theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount)
     intro k e1 e2 e3 e4 e5 e6
     rw [hO k e1 e2 e3 e4 e5 e6]; unfold toyS0; rw [if_neg e4]; exact ⟨rfl, rfl, rfl⟩
   -- the two nullifier inits, paid by the signer
-  obtain ⟨sA, hA, oA, dA, lA, -, -, -, kA, mA⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sA, hA, oA, dA, lA, -, -, -, kA, mA⟩ := init_step (pid := deployment.programId)
     (space := nullifierAccountSpace) (data := .nullifier 0#u8) (s := s₂) (payer := spendA.signer)
     (key := spendA.nullifier0) (hz nf0W w01 w02 w03 w04 w05 w06).1 (by rw [hPs]) (by rw [hPs]; rfl)
     (by rw [hPs]; decide) (Ne.symm w04)
   have z1 : (sA spendA.nullifier1).lamports.val = 0 := by
     rw [kA spendA.nullifier1 w14 (Ne.symm w0n1)]; exact (hz nf1W w11 w12 w13 w14 w15 w16).1
   have lA' : (sA spendA.signer).lamports.val = 992 := by rw [lA, hPs]; rfl
-  obtain ⟨sB, hB, oB, dB, lB, -, -, -, kB, mB⟩ := init_step (pid := toyD.programId)
+  obtain ⟨sB, hB, oB, dB, lB, -, -, -, kB, mB⟩ := init_step (pid := deployment.programId)
     (space := nullifierAccountSpace) (data := .nullifier 0#u8) (s := sA) (payer := spendA.signer)
     (key := spendA.nullifier1) z1 (by rw [oA, hPs]) (by rw [dA, hPs]; rfl) (by rw [lA']; omega) (Ne.symm w14)
   have hsB : ∀ k, k ≠ pk 1#u8 → k ≠ nf0W → k ≠ nf1W → sB k = s₂ k := fun k h1 h2 h3 =>
@@ -345,7 +345,7 @@ theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount)
   have hfeeB : (sB (pk 4#u8)).lamports.val = 0 := by
     rw [hsB _ p41' q40 q41]; exact (hz _ p4T p4K p4C p41' p4a p4b).1
   -- the handler
-  obtain ⟨ap, env', tree', hh⟩ := handler_ok_exists toyD toyC toyLaws toyHashesAgree toyPoseidonSucceeds
+  obtain ⟨ap, env', tree', hh⟩ := handler_ok_exists deployment contracts toyLaws toyHashesAgree toyPoseidonSucceeds
     toySha256Succeeds toySyscalls toyKey
     spendA sB 1#u64 tree₂ config ∅ (handlerAddr spendA) spendProof ext fee emptySlice
     emptySlice hshape
@@ -377,10 +377,10 @@ theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount)
       mB, TL_moveN (by simp [hK']) (by simp [hK']) _ (by show 1 ≤ (sA spendA.signer).lamports.val; omega),
       mA, TL_moveN (by simp [hK']) (by simp [hK']) _ (by show 1 ≤ (s₂ spendA.signer).lamports.val; rw [hPs]; decide)]
   -- the account checks
-  have hv : TransactAccountsValid toyD.toAddresses s₂ toyTx.toTxContext spendA spendProof.input_nullifiers.val[0]!
+  have hv : TransactAccountsValid deployment.toAddresses s₂ txEnv.toTxContext spendA spendProof.input_nullifiers.val[0]!
       spendProof.input_nullifiers.val[1]! tree₂ token config := by
     refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩,
-      by simp [spendA, toyTx], rfl⟩
+      by simp [spendA, txEnv], rfl⟩
     · show (s₂ treeA).owner = _; rw [hT]
     · show (s₂ treeA).data = _; rw [hT]
     · rw [hTb]; rfl
@@ -405,34 +405,34 @@ theorem toy_spend_ok (s₂ : State) (tree₂ t1 : merkle_tree.MerkleTreeAccount)
     satisfies every hypothesis of `transact_sound` that is not about the code run. -/
 theorem toy_spend_run {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
     ∃ (s₁ s₂ s₃ : State) (e₂ e₃ : List CommitmentData),
-      step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s₁, []) ∧
-      step toyD s₁ toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) = .ok (s₂, e₂) ∧
-      step toyD s₂ toyTx (.transact spendA spendProof ext fee emptySlice emptySlice) = .ok (s₃, e₃) ∧
-      Initialized toyD s₁ ∧
-      (NewNullifierAddressesDiffer toyD spendProof ∧
-        Groth16Sound toyD.crypto NullifiersDiffer {spendProof}) ∧
-      SameRent toyRent toyTx.minimumBalance ∧
+      step deployment toyS0 txEnv (.initialize toyInitA) = .ok (s₁, []) ∧
+      step deployment s₁ txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) = .ok (s₂, e₂) ∧
+      step deployment s₂ txEnv (.transact spendA spendProof ext fee emptySlice emptySlice) = .ok (s₃, e₃) ∧
+      Initialized deployment s₁ ∧
+      (NewNullifierAddressesDiffer deployment spendProof ∧
+        Groth16Sound deployment.crypto NullifiersDiffer {spendProof}) ∧
+      SameRent rent txEnv.minimumBalance ∧
       (s₂ (pk 1#u8)).owner = systemProgram ∧ (s₂ (pk 1#u8)).data.isEmpty := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, hTm,
     hkb, hcb, hdr, hwr, hmr⟩ := toy_init_ok
   obtain ⟨s₂, e₂, tree₂, hstep₂, hT2, hK2, hC2, hP2, hO2, p1, p2, t1, hap1, hap2⟩ :=
     toy_deposit_ok s₁ tree token config hT hK hC hP hO hshape hroots hsubs hT0 hTn hTb (hTm ▸ default_limit_ge2) hkb hcb hdr hwr hmr
-  have hinitStep : step toyD toyS0 toyTx (.initialize toyInitA) = .ok (s₁, []) := by
-    show (do let s' ← execInitialize toyD toyS0 toyTx toyInitA; pure (s', [])) = _
+  have hinitStep : step deployment toyS0 txEnv (.initialize toyInitA) = .ok (s₁, []) := by
+    show (do let s' ← execInitialize deployment toyS0 txEnv toyInitA; pure (s', [])) = _
     rw [hinit]; rfl
   -- the deposit's two appends
   have hl : Canonical depProof.output_commitments.val[0]! := by show Canonical zeros32; exact canonical_zeros32
   have hl' : Canonical depProof.output_commitments.val[1]! := by show Canonical zeros32; exact canonical_zeros32
-  obtain ⟨-, hsh1, -, hn1, -, -, hb1⟩ := append_ok' toyD toyHashesAgree _ tree t1 p1 hshape hsubs hl hap1
-  have hsubs1 := append_subtrees_canonical' toyD toyHashesAgree _ tree t1 p1 hshape hsubs hl hap1
-  obtain ⟨htree, hsh2, -, hn2, -, -, hb2⟩ := append_ok' toyD toyHashesAgree _ t1 tree₂ p2 hsh1 hsubs1 hl' hap2
+  obtain ⟨-, hsh1, -, hn1, -, -, hb1⟩ := append_ok' deployment toyHashesAgree _ tree t1 p1 hshape hsubs hl hap1
+  have hsubs1 := append_subtrees_canonical' deployment toyHashesAgree _ tree t1 p1 hshape hsubs hl hap1
+  obtain ⟨htree, hsh2, -, hn2, -, -, hb2⟩ := append_ok' deployment toyHashesAgree _ t1 tree₂ p2 hsh1 hsubs1 hl' hap2
   -- the tree after the deposit stores canonical roots and subtrees (`WellFormed`)
-  have hrun₂ : Run toyD toyS0 [.program toyTx (.initialize toyInitA) [],
-      .program toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂] s₂ :=
+  have hrun₂ : Run deployment toyS0 [.program txEnv (.initialize toyInitA) [],
+      .program txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂] s₂ :=
     .program hinitStep toyTx_rentPositive (.program hstep₂ toyTx_rentPositive (.nil _))
-  have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
+  have hpid : deployment.programId ≠ systemProgram := by unfold deployment; decide +kernel
   have wf₂ := wf_reachable toyGenesis hrun₂ hpid toyHashesAgree
-  have hold₂ : HoldsTree toyD.programId s₂ treeA tree₂ := by unfold HoldsTree; rw [hT2]; exact ⟨rfl, rfl⟩
+  have hold₂ : HoldsTree deployment.programId s₂ treeA tree₂ := by unfold HoldsTree; rw [hT2]; exact ⟨rfl, rfl⟩
   obtain ⟨s₃, e₃, hstep₃⟩ := toy_spend_ok s₂ tree₂ t1 token config _ hT2 hK2 hC2 hP2 hO2 hsh2
     (wf₂.storedRoots _ _ hold₂).2 (wf₂.storedSubtrees _ _ hold₂) htree (by rw [hn2, hn1, hTn]; rfl)
     (by rw [hb2, hb1, hTb]) hkb hcb hdr hwr hmr hsplit
@@ -443,9 +443,9 @@ theorem toy_spend_run {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
   have p31' : pk 3#u8 ≠ pk 1#u8 := pk_ne (by decide)
   have p41' : pk 4#u8 ≠ pk 1#u8 := pk_ne (by decide)
   refine ⟨s₁, s₂, s₃, e₂, e₃, hinitStep, hstep₂, hstep₃,
-    ⟨⟨tree, by unfold HoldsTree; rw [show toyD.treeAddress = treeA from rfl, hT]; exact ⟨rfl, rfl⟩⟩,
-     ⟨token, by unfold HoldsTreeToken; rw [show toyD.poolAddress = tokenA from rfl, hK]; exact ⟨rfl, rfl⟩⟩,
-     ⟨config, by unfold HoldsGlobalConfig; rw [show toyD.configAddress = configA from rfl, hC]; exact ⟨rfl, rfl⟩⟩⟩,
+    ⟨⟨tree, by unfold HoldsTree; rw [show deployment.treeAddress = treeA from rfl, hT]; exact ⟨rfl, rfl⟩⟩,
+     ⟨token, by unfold HoldsTreeToken; rw [show deployment.poolAddress = tokenA from rfl, hK]; exact ⟨rfl, rfl⟩⟩,
+     ⟨config, by unfold HoldsGlobalConfig; rw [show deployment.configAddress = configA from rfl, hC]; exact ⟨rfl, rfl⟩⟩⟩,
     ⟨?_, distinctNullifiers_of_ne ?_⟩, rfl, by rw [hP2], by rw [hP2]; rfl⟩
   · intro x hx y hy hxy
     simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx hy
@@ -457,13 +457,13 @@ theorem toy_spend_run {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
   · show two32 ≠ three32; decide +kernel
 
 /-- The withdrawal example's addresses (nullifiers `two32`, `three32`) don't collide. -/
-theorem toy_collisionFree_spend : TransactAddressesDistinct toyD spendProof := by
-  have hnd : ([toyD.pdaInput merkleTreeSeeds, toyD.pdaInput treeTokenSeeds,
-      toyD.pdaInput globalConfigSeeds,
-      toyD.pdaInput (nullifier0Seeds two32), toyD.pdaInput (nullifier1Seeds three32),
-      toyD.pdaInput (nullifier0Seeds three32), toyD.pdaInput (nullifier1Seeds two32)].map
-        toyD.createProgramAddress).Nodup := by
-    unfold toyD; decide +kernel
+theorem toy_collisionFree_spend : TransactAddressesDistinct deployment spendProof := by
+  have hnd : ([deployment.pdaInput merkleTreeSeeds, deployment.pdaInput treeTokenSeeds,
+      deployment.pdaInput globalConfigSeeds,
+      deployment.pdaInput (nullifier0Seeds two32), deployment.pdaInput (nullifier1Seeds three32),
+      deployment.pdaInput (nullifier0Seeds three32), deployment.pdaInput (nullifier1Seeds two32)].map
+        deployment.createProgramAddress).Nodup := by
+    unfold deployment; decide +kernel
   have e0 : spendProof.input_nullifiers.val[0]! = two32 := rfl
   have e1 : spendProof.input_nullifiers.val[1]! = three32 := rfl
   intro x hx y hy hxy
@@ -492,16 +492,16 @@ theorem toy_transact_nonvacuous :
         ¬ AddressCollision d {tx.args.proof} ∧ SameRent rent sysvarRent) := by
   obtain ⟨s₁, s₂, s₃, e₂, e₃, h1, h2, h3, -, ⟨spendAddressesDiffer, spendDistinctNullifiers⟩, outside, -⟩ := toy_spend_run toySplit_one
   obtain ⟨s₁', s₂', e₂', h1', -, hpid, h2', -, depAssumptions, depAddressesDiffer, depOutside⟩ := toy_run
-  exact ⟨toyD, toyRent, toyC, toyLaws, toyProgramNotSystem, toyHashesAgree,
-    ⟨s₁', s₂', ⟨toyTx.toTxContext, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩,
-      toyTx.minimumBalance, e₂',
+  exact ⟨deployment, rent, contracts, toyLaws, toyProgramNotSystem, toyHashesAgree,
+    ⟨s₁', s₂', ⟨txEnv.toTxContext, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩,
+      txEnv.minimumBalance, e₂',
       ⟨_, _, toyGenesis, .program h1' toyTx_rentPositive (.nil _)⟩, .program h2' toyTx_rentPositive (.nil _), by simp, depAssumptions, noCollision_of_free (toy_collisionFree _ _), depOutside⟩,
-    ⟨s₂, s₃, ⟨toyTx.toTxContext, spendA, ⟨spendProof, wdExt, 1#u64, emptySlice, emptySlice⟩⟩,
-      toyTx.minimumBalance, e₃,
+    ⟨s₂, s₃, ⟨txEnv.toTxContext, spendA, ⟨spendProof, wdExt, 1#u64, emptySlice, emptySlice⟩⟩,
+      txEnv.minimumBalance, e₃,
       ⟨_, _, toyGenesis, .program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.nil _))⟩, .program h3 toyTx_rentPositive (.nil _), by rw [wdExt_val]; decide, ⟨depAssumptions.pdasDoNotSign, spendDistinctNullifiers⟩, noCollision_of_free toy_collisionFree_spend, outside⟩⟩
 
 /-- The deposit's seeds are collision-free. -/
-theorem toy_collisionFree_dep : TransactAddressesDistinct toyD depProof :=
+theorem toy_collisionFree_dep : TransactAddressesDistinct deployment depProof :=
   toy_collisionFree _ _
 
 /-- No address collision in an example code run whose transactions use the deposit's or the
@@ -510,7 +510,7 @@ theorem toy_noCollision (steps : List RunStep)
     (h : ∀ tx a proof ext fee out1 out2 em,
       Event.program tx (.transact a proof ext fee out1 out2) em ∈ eventsOf steps →
       proof = depProof ∨ proof = spendProof) :
-    ¬ AddressCollision toyD (proofsIn steps) :=
+    ¬ AddressCollision deployment (proofsIn steps) :=
   noRunCollision toy_fixed_addresses fun tx a proof ext fee out1 out2 em hm => by
     rcases h tx a proof ext fee out1 out2 em hm with rfl | rfl
     · exact toy_collisionFree_dep
@@ -524,12 +524,12 @@ theorem toy_noCollision (steps : List RunStep)
     the one at leaf 0, which the deposit created. -/
 theorem toy_spend_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
-      PairingLaws toyC.e ∧ Genesis toyD.programId s₀ ∧ CodeRun toyD s₀ steps s ∧
-      ProgramNotSystem toyD ∧
-      HashesAgree toyD ∧
-      TransactAssumptionsInRun toyD steps ∧
-      ¬ AddressCollision toyD (proofsIn steps) ∧
-      SameRentInRun toyRent steps ∧ Initialized toyD s ∧
+      PairingLaws contracts.e ∧ Genesis deployment.programId s₀ ∧ CodeRun deployment s₀ steps s ∧
+      ProgramNotSystem deployment ∧
+      HashesAgree deployment ∧
+      TransactAssumptionsInRun deployment steps ∧
+      ¬ AddressCollision deployment (proofsIn steps) ∧
+      SameRentInRun rent steps ∧ Initialized deployment s ∧
       (toTxInputs steps).length = 2 ∧
       ∃ wit : ℕ → Spec.Witness,
         (∀ j (h : j < (toTxInputs steps).length), Spec.RelationS (toTxInputs steps)[j].pubInputs (wit j)) ∧
@@ -537,15 +537,15 @@ theorem toy_spend_nonvacuous :
         (wit 1).inNote 0 = Spec.leafNote wit 0 := by
   obtain ⟨s₁, s₂, s₃, e₂, e₃, h1, h2, h3, hi₁, ⟨spendAddressesDiffer, spendDistinctNullifiers⟩, -⟩ := toy_spend_run toySplit_one
   obtain ⟨-, -, -, -, -, -, -, -, depAssumptions, depAddressesDiffer, -⟩ := toy_run
-  have hpid : toyD.programId ≠ systemProgram := by unfold toyD; decide +kernel
+  have hpid : deployment.programId ≠ systemProgram := by unfold deployment; decide +kernel
   have wf₁ := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.nil _)) hpid toyHashesAgree
   have wf₂ := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.nil _))) hpid toyHashesAgree
   have hi₃ := transact_initialized wf₂ (transact_initialized wf₁ hi₁ h2) h3
-  have htxs : toTxInputs [⟨toyS0, Event.program toyTx (.initialize toyInitA) [], s₁⟩,
-      ⟨s₁, .program toyTx (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂, s₂⟩,
-      ⟨s₂, .program toyTx (.transact spendA spendProof wdExt 1#u64 emptySlice emptySlice) e₃, s₃⟩] =
-      [toInputs ⟨⟨toyTx.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩,
-        toInputs ⟨⟨toyTx.signers⟩, spendA, ⟨spendProof, wdExt, 1#u64, emptySlice, emptySlice⟩⟩] := by
+  have htxs : toTxInputs [⟨toyS0, Event.program txEnv (.initialize toyInitA) [], s₁⟩,
+      ⟨s₁, .program txEnv (.transact depA depProof 2#i64 0#u64 emptySlice emptySlice) e₂, s₂⟩,
+      ⟨s₂, .program txEnv (.transact spendA spendProof wdExt 1#u64 emptySlice emptySlice) e₃, s₃⟩] =
+      [toInputs ⟨⟨txEnv.signers⟩, depA, ⟨depProof, 2#i64, 0#u64, emptySlice, emptySlice⟩⟩,
+        toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, wdExt, 1#u64, emptySlice, emptySlice⟩⟩] := by
     rfl
   refine ⟨toyS0, s₃, _, toyLaws, toyGenesis, .program h1 toyTx_rentPositive (.program h2 toyTx_rentPositive (.program h3 toyTx_rentPositive (.nil _))),
     toyProgramNotSystem, toyHashesAgree, RunFacts.toAssumptions ⟨toy_fixed_addresses, ?_⟩,
@@ -573,4 +573,4 @@ theorem toy_spend_nonvacuous :
   · show spendWit.inAmt 0 ≠ 0
     simp only [spendWit, Matrix.cons_val_zero]; decide
 
-end Connection.Toy
+end Connection.Example

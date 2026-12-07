@@ -91,6 +91,12 @@ theorem negateG1_zeros {a : Std.Array U8 64#usize} (hz : a.val = List.replicate 
   rw [show ∀ x : Std.Array U8 64#usize, (some x >>= deserializeUncompressed) = deserializeUncompressed x
     from fun _ => rfl, deserialize_zeros _ (by simp [hz, reverseHalves])]
 
+/-- A0 in the verifier: 64 zero bytes are the identity point for the syscalls, and `negate_g1`
+    rejects them. -/
+theorem negateG1_A0 {a : Std.Array U8 64#usize} (hz : a.val = List.replicate 64 0#u8) :
+    negateG1 a = ok none ∧ syscallDecodeG1 a = some ⟨0, 0, true⟩ :=
+  ⟨negateG1_zeros hz, by unfold syscallDecodeG1; rw [if_pos hz]⟩
+
 /-! ## The verifier: `prepare_inputs` returns `vk_x` -/
 
 section
