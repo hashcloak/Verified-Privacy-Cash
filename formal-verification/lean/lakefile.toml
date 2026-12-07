@@ -1,5 +1,5 @@
 name = "zkcashModel"
-defaultTargets = ["Spec"]
+defaultTargets = ["Spec", "Connection"]
 
 # The code model is core-model (../core-model): it is the only Aeneas user, and it brings
 # Aeneas and Mathlib (the spec needs only Mathlib, at the same revision).
@@ -15,3 +15,8 @@ name = "Spec"
 globs = ["Spec.Spec", "Spec.Vocabulary", "Spec.Proofs", "Spec.Statements", "Spec.NonVacuitySetting",
   "Spec.NonVacuityProofs", "Spec.NonVacuityStatements",
   "Spec.Axioms"]
+
+# Connection theorems: the code model (core-model) satisfies the spec.
+[[lean_lib]]
+name = "Connection"
+leanOptions = { autoImplicit = false }

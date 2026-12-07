@@ -7,11 +7,11 @@ import Mathlib.Algebra.BigOperators.Fin
 
 --///////// Note: SOL ONLY.
 
-namespace LeanSpec
+namespace Spec
 
 -- Labels for what the spec adds beyond the documentation:
 -- ADDED MANUALLY (docs silent): a rule the documentation does not state; listed in
--- FINDINGS.md.
+-- REPORT_NOTES.md.
 -- SOLANA FACT: how Solana behaves, which the documentation leaves implicit; listed in
 -- REPORT_NOTES.md.
 
@@ -219,15 +219,14 @@ class Groups where
   G1 : Type
   G2 : Type
   GT : Type
-  decodeG1 : Bytes → Option G1
-  decodeG2 : Bytes → Option G2
+  decodeG1? : Bytes → Option G1
+  decodeG2? : Bytes → Option G2
 variable [Groups]
 abbrev G1 : Type := Groups.G1
 abbrev G2 : Type := Groups.G2
 abbrev GT : Type := Groups.GT
 variable
   [AddCommGroup G1] [Module F G1]
-  [AddCommGroup G2] [Module F G2]
   [CommGroup GT]
 
 -- The pairing used by Groth16 verification. Meant to be bilinear (BN254's optimal ate pairing),
@@ -252,10 +251,10 @@ structure ProofBytes where
   B: Bytes
   C: Bytes
 
-/-- The proof's three points, decoded (`Groups.decodeG1`, `Groups.decodeG2`); `none` if one
+/-- The proof's three points, decoded (`Groups.decodeG1?`, `Groups.decodeG2?`); `none` if one
     of them is not a point. -/
-def ProofBytes.decode (πb: ProofBytes) : Option Proof :=
-  match Groups.decodeG1 πb.A, Groups.decodeG2 πb.B, Groups.decodeG1 πb.C with
+def ProofBytes.decode? (πb: ProofBytes) : Option Proof :=
+  match Groups.decodeG1? πb.A, Groups.decodeG2? πb.B, Groups.decodeG1? πb.C with
   | some A, some B, some C => some ⟨A, B, C⟩
   | _, _, _ => none
 
@@ -287,6 +286,7 @@ end Groth16
 
 class Deployment where
   vk: Groth16.VerificationKey -- the deployed verification key (a fixed circuit)
+  solMint: Pubkey             -- the address the external data names as the mint of SOL
 
 variable [Deployment]
 
@@ -320,9 +320,27 @@ structure Tree where
 
 structure State where
   tree: Tree
-  nullifiers: Finset F
+  -- SOLANA FACT: the nullifier accounts that exist. Spending a nullifier creates an account
+  -- at its address (`nullifierAddr`); a nullifier is spent when such an account exists
+  -- (`State.spent`).
+  nullifierAccounts: Finset Pubkey
   pool: Pubkey -- the pool's account (the `tree_token` PDA), which holds the pool's SOL
+  -- SOLANA FACT: the address of the nullifier account for a nullifier, given as its 32 bytes,
+  -- spent as input 0 or input 1 of a transaction: a program-derived address (PDA), one per
+  -- input slot. Fixed for the deployment.
+  nullifierAddr: Fin 2 → Bytes → Pubkey
   config: config
+  -- SOLANA FACT: the addresses of the program's two other accounts, which hold the tree
+  -- (`tree`) and the config (`config`). Program-derived addresses, fixed for the deployment.
+  -- The spec needs them because the program owns these accounts: no one else can debit them
+  -- (`UpdatedValuesBetweenTransacts.Allowed`), and they can't sign (`signerNotPoolNotNullifiers`).
+  treeAccount: Pubkey
+  configAccount: Pubkey
+
+/-- `st.IsProgramAccount x`: `x` is one of the program's accounts: the pool, a nullifier
+    account, the tree's account or the config's account. The program owns them. -/
+def State.IsProgramAccount (st : State) (x : Pubkey) : Prop :=
+  x = st.pool ∨ x ∈ st.nullifierAccounts ∨ x = st.treeAccount ∨ x = st.configAccount
 
 -- Needed: `balances` is how deposits/withdrawals/fees actually move real SOL between
 -- accounts (`transferEffects`, `transactEffects`), how `AgreesOnProgramEffects`
@@ -330,11 +348,11 @@ structure State where
 -- depositor can cover their deposit. Without it there'd be nothing to state those over.
 structure World where
   state: State
-  balances: Pubkey → ℕ -- balances of (public) Solana accounts in lamports
+  balances: Pubkey → ℕ -- balances of Solana accounts in lamports
   -- SOLANA FACT: the pool's rent-exempt minimum, the lamports it must keep to keep existing
   rentExemptMin: ℕ
-  -- SOLANA FACT: the lamports the signer pays (the rent-exempt minimum) for each nullifier
-  -- account a transaction creates
+  -- SOLANA FACT: a nullifier account's rent-exempt minimum: the lamports it must hold when a
+  -- transaction creates it (the signer pays what its address is missing, `nullifierTopUp`)
   nullifierRent: ℕ
 
 --/////////////////////////////////////////
@@ -385,7 +403,7 @@ structure TxInputs where
   outC1: F -- output commitment 1
   extAmt: ℤ -- external amount
   f: ℕ -- fee
-  s: Pubkey -- signer
+  s: Pubkey -- the account named as signer (pays deposits); `signerSigned` requires it signed
   -- SOLANA FACT: the accounts that signed the transaction. Not part of the external data, so a
   -- relayer can submit a copy of a proof under its own signature (G2a).
   signers: List Pubkey
@@ -424,6 +442,26 @@ def externalDataHash (inputs : TxInputs) : F :=
 /-- The pool's SOL: the balance of the pool's account. -/
 def World.poolBalance (w : World) : ℕ := w.balances w.state.pool
 
+/-- The bytes of input nullifier `i`, as the sender sends them: public inputs 3 and 4. -/
+def TxInputs.nullifierBytes (inputs : TxInputs) (i : Fin 2) : Bytes :=
+  ![inputs.pubInputBytes 3, inputs.pubInputBytes 4] i
+
+/-- `st.spent b`: the nullifier with bytes `b` is spent: its nullifier account exists, for
+    input slot 0 or input slot 1. -/
+def State.spent (st : State) (b : Bytes) : Prop :=
+  st.nullifierAddr 0 b ∈ st.nullifierAccounts ∨ st.nullifierAddr 1 b ∈ st.nullifierAccounts
+
+/-- `st.newNullifierAccount inputs i`: the address of the nullifier account the transaction
+    creates for its input `i`. -/
+def State.newNullifierAccount (st : State) (inputs : TxInputs) (i : Fin 2) : Pubkey :=
+  st.nullifierAddr i (inputs.nullifierBytes i)
+
+/-- `w.nullifierTopUp inputs i`: what the signer pays into the address of the new nullifier
+    account for input `i`: what that address is missing to hold the nullifier rent (`0` if it
+    already holds that much). -/
+def World.nullifierTopUp (w : World) (inputs : TxInputs) (i : Fin 2) : ℕ :=
+  w.nullifierRent - w.balances (w.state.newNullifierAccount inputs i)
+
 /-- Move `x` lamports from account `src` to account `dst`. -/
 def moveLamports (b : Pubkey → ℕ) (src dst : Pubkey) (x : ℕ) : Pubkey → ℕ :=
   let b' := Function.update b src (b src - x)
@@ -447,11 +485,17 @@ def transferEffects (inputs: TxInputs) (oldWorld: World): World :=
 
 -- The signer pays the rent for the two nullifier accounts a transaction creates (Anchor
 -- `init` with `payer = signer` on `nullifier0` and `nullifier1`, before the instruction body
--- runs). Network fees are charged by the runtime before the program runs, so they are not
--- part of the balances the program sees.
+-- runs), first for input 0, then for input 1. Network fees are charged by the runtime before
+-- the program runs, so they are not part of the balances the program sees.
+-- SOLANA FACT: anyone can send lamports to an address before an account is created there.
+-- The signer then pays only what the address is missing to hold the rent (`nullifierTopUp`).
 def nullifierRentEffects (inputs: TxInputs) (oldWorld: World): World :=
-  let rentPaid := oldWorld.balances inputs.s - 2 * oldWorld.nullifierRent
-  { oldWorld with balances := Function.update oldWorld.balances inputs.s rentPaid }
+  let paid0 := moveLamports oldWorld.balances inputs.s
+    (oldWorld.state.newNullifierAccount inputs 0) (oldWorld.nullifierTopUp inputs 0)
+  let w0 : World := { oldWorld with balances := paid0 }
+  let paid1 := moveLamports paid0 inputs.s
+    (w0.state.newNullifierAccount inputs 1) (w0.nullifierTopUp inputs 1)
+  { oldWorld with balances := paid1 }
 
 -- Returns a new World after updating all necessary elements according to the txInputs
 def transactEffects (inputs: TxInputs)(oldWorld: World): World :=
@@ -462,8 +506,9 @@ def transactEffects (inputs: TxInputs)(oldWorld: World): World :=
       -- Append outC0, then append outC1.
       -- This insert the output commitments & updates the Merkle root
       tree:= appendEffects inputs.outC1 (appendEffects inputs.outC0 worldAfterTransfers.state.tree)
-      -- Add nullifiers to the state.
-      nullifiers := worldAfterTransfers.state.nullifiers ∪ {inputs.k0, inputs.k1}
+      -- Create the two nullifier accounts: this records both nullifiers as spent.
+      nullifierAccounts := worldAfterTransfers.state.nullifierAccounts ∪
+        {oldWorld.state.newNullifierAccount inputs 0, oldWorld.state.newNullifierAccount inputs 1}
     }
     -- The fee moves from the pool to the fee recipient
     balances := moveLamports worldAfterTransfers.balances worldAfterTransfers.state.pool inputs.t
@@ -472,15 +517,18 @@ def transactEffects (inputs: TxInputs)(oldWorld: World): World :=
 
 /-- What one transaction moves into (positive) or out of (negative) account `k`, summed
     over every role `k` plays: the recipient receives `|extAmt|` on a withdrawal, the fee
-    recipient receives `f`, the signer pays `extAmt` on a deposit and the rent for the two
-    nullifier accounts (`rent` each), and the pool gains `extAmt − f`. An account with
-    several roles (e.g. a relayer that signs and collects the fee) gets the sum. -/
-def balanceDelta (inputs : TxInputs) (pool : Pubkey) (rent : ℕ) (k : Pubkey) : ℤ :=
+    recipient receives `f`, the signer pays `extAmt` on a deposit and the top-ups of the two
+    new nullifier accounts, each of which receives its top-up, and the pool gains `extAmt − f`.
+    An account with several roles (e.g. a relayer that signs and collects the fee) gets the
+    sum. `w`: the world before the transaction. -/
+def balanceDelta (inputs : TxInputs) (w : World) (k : Pubkey) : ℤ :=
   (if k = inputs.A ∧ inputs.extAmt < 0 then (inputs.extAmt.natAbs : ℤ) else 0)
   + (if k = inputs.t then (inputs.f : ℤ) else 0)
   - (if k = inputs.s ∧ inputs.extAmt > 0 then inputs.extAmt else 0)
-  - (if k = inputs.s then 2 * (rent : ℤ) else 0)
-  + (if k = pool then inputs.extAmt - inputs.f else 0)
+  - (if k = inputs.s then (w.nullifierTopUp inputs 0 + w.nullifierTopUp inputs 1 : ℤ) else 0)
+  + (if k = w.state.newNullifierAccount inputs 0 then (w.nullifierTopUp inputs 0 : ℤ) else 0)
+  + (if k = w.state.newNullifierAccount inputs 1 then (w.nullifierTopUp inputs 1 : ℤ) else 0)
+  + (if k = w.state.pool then inputs.extAmt - inputs.f else 0)
 
 --/////////////////////////////////////////
 -- Preconditions, one named condition each.
@@ -518,24 +566,32 @@ def pubAmtConsistent (extAmt: ℤ) (f: ℕ) (pubAmt: F): Prop :=
   pubAmt = (extAmt: F) - f
 
 -- The Groth16 proof is valid for the deployed key and these public inputs. Two checks:
--- the proof's bytes decode to points (`Groups.decodeG1`, `decodeG2`; the wire format, NOT
+-- the proof's bytes decode to points (`Groups.decodeG1?`, `decodeG2?`; the wire format, NOT
 -- FROM THE DOCS), and the decoded points satisfy the Groth16 equation. Bytes that are not
 -- points are no proof at all, so decoding is part of validity, not a separate check.
 def proofValid (inputs: TxInputs): Prop :=
-  ∃ π, inputs.π.decode = some π ∧ Groth16.verify Deployment.vk π inputs.pubInputs
+  ∃ π, inputs.π.decode? = some π ∧ Groth16.verify Deployment.vk π inputs.pubInputs
 
 -- Each of the seven public inputs is sent as its canonical encoding: 32 bytes whose
 -- big-endian value is below `p` and is the field element the spec uses.
 -- ADDED MANUALLY (docs silent): the canonical encoding check, big-endian value < p. Taken from
 -- the code (`prepare_inputs`). The spec needs it because without it the bytes of `x + p` would
--- be accepted as `x`, so one nullifier could be sent as two different byte strings (two different
--- nullifier accounts on-chain) while the spec sees one.
+-- be accepted as `x`, so one nullifier could be sent as two different byte strings, with two
+-- different nullifier accounts (`nullifierAddr`), and be spent twice.
 def publicInputsEncoded (inputs: TxInputs): Prop :=
   ∀ i, canonicalEncoding (inputs.pubInputBytes i) (Groth16.toVector inputs.pubInputs i)
 
--- Neither input nullifier has been spent before.
-def nullifiersFresh (spent: Finset F) (k0 k1: F): Prop :=
-  k0 ∉ spent ∧ k1 ∉ spent
+-- Neither input nullifier has been spent before, in either input slot.
+def nullifiersFresh (st: State) (inputs: TxInputs): Prop :=
+  ¬ st.spent (inputs.nullifierBytes 0) ∧ ¬ st.spent (inputs.nullifierBytes 1)
+
+-- The two new nullifier accounts can be created: no account exists at their addresses yet.
+-- SOLANA FACT: Anchor's `init` fails if an account already exists at the address. The
+-- program's accounts exist, and the account for input 0 is created before the one for input 1.
+def nullifierAccountsCreatable (st: State) (inputs: TxInputs): Prop :=
+  st.newNullifierAccount inputs 0 ≠ st.newNullifierAccount inputs 1 ∧
+  ¬ st.IsProgramAccount (st.newNullifierAccount inputs 0) ∧
+  ¬ st.IsProgramAccount (st.newNullifierAccount inputs 1)
 
 -- The two input nullifiers differ. Enforced by the circuit (`noDuplicateNullifiers`),
 -- not checked by the program itself.
@@ -553,11 +609,12 @@ def poolSolvent (poolBalance rentExemptMin: ℕ) (extAmt: ℤ) (f: ℕ): Prop :=
   (extAmt < 0 → poolBalance ≥ |extAmt| + f + rentExemptMin) ∧
   (extAmt ≥ 0 ∧ f > 0 → poolBalance + extAmt ≥ f + rentExemptMin)
 
--- The signer can pay the rent for the two nullifier accounts and, on a deposit, the deposit.
+-- The signer can pay the rent for the two nullifier accounts (`topUps`, what the two addresses
+-- are missing) and, on a deposit, the deposit.
 -- Enforced on-chain: Anchor's `init` fails if the signer can't pay the rent, and the deposit
 -- transfer fails if the signer can't cover it. It isn't a silent underflow.
-def signerSolvent (balances: Pubkey → ℕ) (s: Pubkey) (extAmt: ℤ) (nullifierRent: ℕ): Prop :=
-  balances s ≥ 2 * nullifierRent + (if extAmt > 0 then extAmt.natAbs else 0)
+def signerSolvent (balances: Pubkey → ℕ) (s: Pubkey) (extAmt: ℤ) (topUps: ℕ): Prop :=
+  balances s ≥ topUps + (if extAmt > 0 then extAmt.natAbs else 0)
 
 -- The signer really signed the transaction.
 -- SOLANA FACT: an account's SOL can be spent only with its signature. Enforced on-chain by
@@ -565,6 +622,16 @@ def signerSolvent (balances: Pubkey → ℕ) (s: Pubkey) (extAmt: ℤ) (nullifie
 -- the signer and take its SOL (G4a).
 def signerSigned (inputs: TxInputs): Prop :=
   inputs.s ∈ inputs.signers
+
+-- The signer is none of the program's accounts (`State.IsProgramAccount`), and not the two new
+-- nullifier accounts.
+-- SOLANA FACT: these are program-derived addresses (PDAs), which have no private key, so they
+-- can't sign. Without this rule the signer could be paid its own nullifier rent, the pool
+-- could pay a deposit to itself, and a nullifier account could pay a deposit (and be deleted
+-- by Solana at 0 lamports, re-opening its note).
+def signerNotPoolNotNullifiers (inputs: TxInputs) (st: State): Prop :=
+  ¬ st.IsProgramAccount inputs.s ∧
+  inputs.s ≠ st.newNullifierAccount inputs 0 ∧ inputs.s ≠ st.newNullifierAccount inputs 1
 
 -- There is room in the tree for the two output commitments (the tree holds `2^26` leaves).
 def treeHasRoom (T: Tree): Prop :=
@@ -584,18 +651,18 @@ def amountsInRange (extAmt: ℤ) (f: ℕ): Prop :=
 def encOutsFit (inputs: TxInputs): Prop :=
   inputs.encOut0.length < 2^32 ∧ inputs.encOut1.length < 2^32
 
--- The pool's account is not the signer, and is not paid as recipient or fee recipient.
+-- The pool's account is not paid as recipient or fee recipient.
 -- SOLANA FACT: a modelling precondition. It makes the pool's balance change by exactly
 -- `extAmt − f` (`sol_balance_correctness_step`), which G1c (every unspent note is backed by SOL
 -- in the pool) and G4 (correct public payouts) rely on: a withdrawal paid to the pool
--- would spend notes while the SOL stays in the pool. It holds on Solana: the signer can't be
--- the pool (a program address can't sign); if the pool is paid as recipient or fee recipient,
--- the program reads both balances and then writes both, which would create lamports, and the
--- runtime rejects any instruction that doesn't conserve lamports (the program itself doesn't
--- check this). Naming the pool where it is not paid (the recipient of a deposit, the fee
--- recipient of a zero fee) is allowed: nothing moves.
-def poolIsSeparate (inputs: TxInputs) (pool: Pubkey): Prop :=
-  inputs.s ≠ pool ∧ (inputs.extAmt < 0 → inputs.A ≠ pool) ∧ (inputs.f > 0 → inputs.t ≠ pool)
+-- would spend notes while the SOL stays in the pool. It holds on Solana: if the pool is paid
+-- as recipient or fee recipient, the program reads both balances and then writes both, which
+-- would create lamports, and the runtime rejects any instruction that doesn't conserve
+-- lamports (the program itself doesn't check this). Naming the pool where it is not paid (the
+-- recipient of a deposit, the fee recipient of a zero fee) is allowed: nothing moves. That the
+-- signer is not the pool is `signerNotPoolNotNullifiers`.
+def poolNotRecipient (inputs: TxInputs) (pool: Pubkey): Prop :=
+  (inputs.extAmt < 0 → inputs.A ≠ pool) ∧ (inputs.f > 0 → inputs.t ≠ pool)
 
 -- Every balance a payment credits is below 2^64 after that payment: every account the
 -- transaction credits (`balanceDelta` positive) ends below 2^64, and so does the pool right
@@ -605,9 +672,15 @@ def poolIsSeparate (inputs: TxInputs) (pool: Pubkey): Prop :=
 -- supply. The pool between deposit and fee is the only intermediate balance that can exceed
 -- a final one (every other payment only adds to its payee's final balance).
 def balancesFit (inputs: TxInputs) (w: World): Prop :=
-  (∀ k, 0 < balanceDelta inputs w.state.pool w.nullifierRent k →
-    (w.balances k : ℤ) + balanceDelta inputs w.state.pool w.nullifierRent k < 2^64) ∧
+  (∀ k, 0 < balanceDelta inputs w k → (w.balances k : ℤ) + balanceDelta inputs w k < 2^64) ∧
   (inputs.extAmt > 0 → (w.poolBalance : ℤ) + inputs.extAmt < 2^64)
+
+-- The transaction is for the SOL pool: its external data names the SOL mint, the deployment's
+-- `solMint` (the spec leaves its value to the deployment, as it does the verifying key).
+-- ADDED MANUALLY (docs silent). The spec needs it to say which transactions the SOL pool takes:
+-- without it, a transaction whose external data names another mint would be allowed.
+def mintIsSol (inputs: TxInputs): Prop :=
+  inputs.mintAddr = Deployment.solMint
 
 structure transactPreconditions
   (inputs: TxInputs)
@@ -617,29 +690,36 @@ structure transactPreconditions
   minimumFee: feeSufficient oldWorld.state.config inputs.extAmt inputs.f
   pubAmtConsistency: pubAmtConsistent inputs.extAmt inputs.f inputs.pubAmt
   validZKP: proofValid inputs
-  newNullifiers: nullifiersFresh oldWorld.state.nullifiers inputs.k0 inputs.k1
+  newNullifiers: nullifiersFresh oldWorld.state inputs
   distinctNullifiers: nullifiersDistinct inputs.k0 inputs.k1
+  nullifierAccountsNew: nullifierAccountsCreatable oldWorld.state inputs
   depositLimit: depositWithinLimit oldWorld.state.config inputs.extAmt
   poolSolvency: poolSolvent oldWorld.poolBalance oldWorld.rentExemptMin inputs.extAmt inputs.f
-  signerSolvency: signerSolvent oldWorld.balances inputs.s inputs.extAmt oldWorld.nullifierRent
+  signerSolvency: signerSolvent oldWorld.balances inputs.s inputs.extAmt
+    (oldWorld.nullifierTopUp inputs 0 + oldWorld.nullifierTopUp inputs 1)
   signerSignature: signerSigned inputs
+  signerNotPoolNotNullifiers: signerNotPoolNotNullifiers inputs oldWorld.state
   -- The 2 output commitments are added to the tree; make sure there is space for both
   treeNotFull: treeHasRoom oldWorld.state.tree
   amountRange: amountsInRange inputs.extAmt inputs.f
   encOutLength: encOutsFit inputs
-  poolSeparate: poolIsSeparate inputs oldWorld.state.pool
+  poolNotRecipient: poolNotRecipient inputs oldWorld.state.pool
   canonicalInputs: publicInputsEncoded inputs
   balancesFit: balancesFit inputs oldWorld
+  solMint: mintIsSol inputs
 
 /-- `actual` agrees with `predicted` on everything, field by field: every account balance
-    (uninvolved accounts stay unchanged, the pool's included), the pool's address, the tree, the nullifiers, the config and
-    the rent amounts. Kept field by field so the code-side theorem can prove each part on
-    its own. -/
+    (uninvolved accounts stay unchanged, the pool's included), the pool's address, the tree, the
+    nullifier accounts and their addresses, the config and the rent amounts. Kept field by
+    field so the code-side theorem can prove each part on its own. -/
 structure AgreesOnProgramEffects (inputs : TxInputs) (predicted actual : World) : Prop where
   tree          : actual.state.tree = predicted.state.tree
-  nullifiers    : actual.state.nullifiers = predicted.state.nullifiers
+  nullifierAccounts : actual.state.nullifierAccounts = predicted.state.nullifierAccounts
   pool          : actual.state.pool = predicted.state.pool
+  nullifierAddr : actual.state.nullifierAddr = predicted.state.nullifierAddr
   config        : actual.state.config = predicted.state.config
+  treeAccount   : actual.state.treeAccount = predicted.state.treeAccount
+  configAccount : actual.state.configAccount = predicted.state.configAccount
   rentExemptMin : actual.rentExemptMin = predicted.rentExemptMin
   nullifierRent : actual.nullifierRent = predicted.nullifierRent
   balances      : actual.balances = predicted.balances
@@ -688,8 +768,22 @@ structure InitParams where
   nullifierRent : ℕ
   -- The pool's account.
   pool : Pubkey
+  -- SOLANA FACT: where nullifier accounts are created (`State.nullifierAddr`).
+  nullifierAddr : Fin 2 → Bytes → Pubkey
+  -- SOLANA FACT: the accounts holding the tree and the config (`State.treeAccount`,
+  -- `State.configAccount`), and their rent-exempt minimums: `initialize` creates them holding
+  -- exactly that, like the pool.
+  treeAccount : Pubkey
+  configAccount : Pubkey
+  treeRent : ℕ
+  configRent : ℕ
+  -- SOLANA FACT: every balance is below 2^64 (Solana balances are `u64`).
+  balances_fit : ∀ x, balances x < 2 ^ 64
   -- Who initialized the pool.
   initializer : Pubkey
+  -- SOLANA FACT: the initializer is none of the three accounts `initialize` creates. They are
+  -- program-derived addresses, which can't sign, and the initializer pays for them.
+  initializer_not_created : initializer ≠ pool ∧ initializer ≠ treeAccount ∧ initializer ≠ configAccount
   -- SOLANA FACT: the accounts that signed the `initialize` transaction.
   signers : List Pubkey
   -- SOLANA FACT: the initializer really signed it (Anchor's `Signer` check). Without this rule,
@@ -706,30 +800,38 @@ structure InitParams where
   -- admin key. Taken from the code (`check_admin`). The spec needs it for security: whoever
   -- initializes controls the fees and the deposit limit.
   admin_init : ∀ a, admin = some a → initializer = a
-  -- ADDED MANUALLY (docs silent): the fee error margin limit cfg.feeErrorMargin ≤ 10000 on the
-  -- initial config. In the code it holds without a check: `initialize` sets it to 500. The spec
-  -- needs it because `feeSufficient` computes `10000 − feeErrorMargin`, which means nothing
-  -- above 100%.
-  feeErrorMargin_init : cfg.feeErrorMargin ≤ 10000
-  -- ADDED MANUALLY (docs silent): the fee rate limit, at most 10000 basis points, on the initial
-  -- config. In the code it holds without a check: `initialize` sets the rates to 0 and 25. The spec
-  -- needs it for security: with no limit, admins could set a rate that locks notes (G3b).
-  depositFeeRate_init : cfg.depositFeeRate ≤ 10000
-  withdrawalFeeRate_init : cfg.withdrawalFeeRate ≤ 10000
+  -- ADDED MANUALLY (docs silent): the initial config is the documented defaults. The docs give
+  -- each setting's default but don't say that `initialize` always sets these values (it takes no
+  -- settings) and that only the admin instructions change them afterwards.
+  -- Deposit fee rate: 0%.
+  depositFeeRate_default : cfg.depositFeeRate = 0
+  -- Withdrawal fee rate: 25 basis points (0.25%).
+  withdrawalFeeRate_default : cfg.withdrawalFeeRate = 25
+  -- Fee error margin: 500 basis points (5%).
+  feeErrorMargin_default : cfg.feeErrorMargin = 500
+  -- Deposit limit: 1_000_000_000_000 lamports (1000 SOL).
+  maxDepositLimit_default : cfg.maxDepositLimit = 1_000_000_000_000
 
 def initWorld (params : InitParams) : World := {
   state := {
     tree := initTree
-    nullifiers := ∅
+    nullifierAccounts := ∅
     pool := params.pool
+    nullifierAddr := params.nullifierAddr
     config := params.cfg
+    treeAccount := params.treeAccount
+    configAccount := params.configAccount
   }
   -- Function.update from Lean Mathlib
   -- https://leanprover-community.github.io/mathlib4_docs/Mathlib/Logic/Function/Basic.html#Function.update
   -- "Function.update f a' v a = if h : a = a' then ⋯ ▸ v else f a"
-  -- So it keeps value of params.balances everywhere, except when the input is the pool,
-  -- then it returns rentExemptMin
-  balances := Function.update params.balances params.pool params.rentExemptMin
+  -- So it keeps value of params.balances everywhere, except at the three accounts `initialize`
+  -- creates: the tree's and the config's account hold their rent, and the pool its rent
+  -- (written last, so the pool holds `rentExemptMin` whatever the other addresses are).
+  balances := Function.update
+    (Function.update (Function.update params.balances params.treeAccount params.treeRent)
+      params.configAccount params.configRent)
+    params.pool params.rentExemptMin
   rentExemptMin := params.rentExemptMin
   nullifierRent := params.nullifierRent
 }
@@ -764,7 +866,8 @@ inductive AdminResult where
       ADDED MANUALLY (docs silent): the fee rate limit checks d ≤ 10000 and w ≤ 10000. Taken from
       the code (`update_global_config`). The spec needs them for security: with no limit, admins
       could set a rate that locks notes (G3b).
-    - **New deposit limit:** the limit authority must be among the signers.
+    - **New deposit limit:** the limit authority must be among the signers, and the limit is
+      below `2^64`. ADDED MANUALLY (docs silent): the limit is the instruction's `u64` argument.
 
     Nothing else changes; no admin change touches the authorities. -/
 def AdminChange.apply (ch : AdminChange) (c : config) : AdminResult :=
@@ -774,7 +877,9 @@ def AdminChange.apply (ch : AdminChange) (c : config) : AdminResult :=
       .accepted { c with depositFeeRate := d, withdrawalFeeRate := w, feeErrorMargin := m }
     else .rejected
   | .depositLimit l =>
-    if c.limitAuthority ∈ ch.signers then .accepted { c with maxDepositLimit := l } else .rejected
+    -- ADDED MANUALLY (docs silent): the limit is a u64 (the instruction's argument).
+    if c.limitAuthority ∈ ch.signers ∧ l < 2 ^ 64 then .accepted { c with maxDepositLimit := l }
+    else .rejected
 
 /-- `ReachableByAdminChanges chs c1 c2`: the admin changes `chs`, applied in order, are each
     accepted and take the config from `c1` to `c2`. Built the same way as `ReachableWorld` below. -/
@@ -792,8 +897,9 @@ inductive ReachableByAdminChanges : List AdminChange → config → config → P
     `transact`.
 
     The world doesn't stand still between two `transact`s: anyone can send SOL, account owners
-    can spend, and admins can change the config. The tree and the nullifiers stay as they are,
-    because only `transact` changes them.
+    can spend, and admins can change the config. The tree and the nullifier accounts stay as they
+    are, because only `transact` changes them (SOLANA FACT: only the program can create an
+    account at its own derived address, and it never closes a nullifier account).
 
     This records the outcome for balances: for example, the pool's new total balance, not the
     amount someone sent. For the config it also records the activity, because who changed it
@@ -806,20 +912,27 @@ structure UpdatedValuesBetweenTransacts where
   adminChanges : List AdminChange
 
 /-- `w.withUpdatedValues b`: world `w` with the balances and config of `b`; the tree, the
-    nullifiers, the pool's address and the rent stay as they are. -/
+    nullifier accounts and their addresses, the pool's address and the rent stay as they are. -/
 def World.withUpdatedValues (w : World) (b : UpdatedValuesBetweenTransacts) : World :=
   { w with state := { w.state with config := b.config }, balances := b.balances }
 
 /-- `b.Allowed w`: the updated values `b` can follow world `w`, as Solana allows it.
 
     Allowed changes:
-    - Anyone can send SOL to any account at any time, so the pool's balance can only grow: only
-    the program can take SOL out of it, and only in a transaction. Every other account can
-    change arbitrarily (its owner can also spend from it).
-    - The config changes only by the recorded admin changes. -/
+    - **The program's accounts only gain** (`State.IsProgramAccount`: the pool, the nullifier
+      accounts, the tree's and the config's account). Anyone can send SOL to any account, but
+      only an account's owner can take SOL out of it, and the program does so only in a
+      transaction (from the pool only).
+    - **Every other account can change arbitrarily:** its owner can also spend from it.
+    - **Every balance stays below 2^64.**
+    - **The config changes only by the recorded admin changes.** -/
 structure UpdatedValuesBetweenTransacts.Allowed (w : World) (b : UpdatedValuesBetweenTransacts) :
     Prop where
-  poolGains : w.poolBalance ≤ b.balances w.state.pool
+  -- SOLANA FACT: only an account's owner can debit it, and the program debits nothing outside
+  -- `transact`.
+  programAccountsGain : ∀ x, w.state.IsProgramAccount x → w.balances x ≤ b.balances x
+  -- SOLANA FACT: Solana balances are `u64`.
+  balancesFit : ∀ x, b.balances x < 2 ^ 64
   config : ReachableByAdminChanges b.adminChanges w.state.config b.config
 
 -- A claim about a pair of worlds; can we go from w1 to w2?
@@ -836,4 +949,4 @@ inductive ReachableWorld: World → World → Prop where
       transact txInputs (w2.withUpdatedValues b) w3 →
        ReachableWorld w1 w3
 
-end LeanSpec
+end Spec

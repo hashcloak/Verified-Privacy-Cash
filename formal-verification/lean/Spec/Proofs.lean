@@ -5,15 +5,26 @@ import Spec.Vocabulary
 All lemmas and the proofs of the theorems stated in `Spec/Statements.lean`. Lean checks
 them; the statements are enough to know what is guaranteed. -/
 
-namespace LeanSpec
+namespace Spec
 open PoseidonHashes Sha
 
 /-- `[NeZero p]` for the field-to-`ℤ` lifting lemmas used by G1c (`p` is a `def`, so the
     instance is not found automatically). -/
 instance : NeZero p := ⟨by decide⟩
 
+/-- The initial fee error margin is at most 100% (it is the default, 5%). -/
+lemma InitParams.feeErrorMargin_init (params : InitParams) : params.cfg.feeErrorMargin ≤ 10000 := by
+  rw [params.feeErrorMargin_default]; decide
+/-- The initial deposit fee rate is at most 100% (it is the default, 0%). -/
+lemma InitParams.depositFeeRate_init (params : InitParams) : params.cfg.depositFeeRate ≤ 10000 := by
+  rw [params.depositFeeRate_default]; decide
+/-- The initial withdrawal fee rate is at most 100% (it is the default, 0.25%). -/
+lemma InitParams.withdrawalFeeRate_init (params : InitParams) :
+    params.cfg.withdrawalFeeRate ≤ 10000 := by
+  rw [params.withdrawalFeeRate_default]; decide
+
 variable [PoseidonHashes] [Sha] [Groups]
-variable [AddCommGroup G1] [Module F G1] [AddCommGroup G2] [Module F G2] [CommGroup GT]
+variable [AddCommGroup G1] [Module F G1] [CommGroup GT]
 variable [Pairing] [Deployment]
 
 --/////////////////////////////////////////
@@ -41,40 +52,25 @@ def stepPair (k : ℕ) (sib : ℕ → F) (acc : F) (h : ℕ) : F × F :=
 /-- `O.siblings` as a plain `ℕ → F` (default `0` past height 26, never read). -/
 def OpeningSib (O : Opening) : ℕ → F := O.sibling
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma nodeAt_eq_foldUpTo (O : Opening) (leaf : F) (h : ℕ) :
     O.nodeAt leaf h = foldUpTo (stepFn O.index.val (OpeningSib O)) h leaf := by
   induction h with
   | zero => rfl
   | succ h ih => simp only [Opening.nodeAt, foldUpTo, stepFn, OpeningSib, ih]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma inputsAt_eq_stepPair (O : Opening) (leaf : F) (h : ℕ) :
     O.inputsAt leaf h = stepPair O.index.val (OpeningSib O) (foldUpTo (stepFn O.index.val (OpeningSib O)) h leaf) h := by
   simp only [Opening.inputsAt, stepPair, OpeningSib, nodeAt_eq_foldUpTo]
 
 
--- LEMMA (used by G1b): one `transact` step strictly grows the nullifier set.
-lemma nullifier_set_monotonicity_step
-  (oldWorld newWorld: World)
-  (inputs: TxInputs)
-  (h: transact inputs oldWorld newWorld)
-  : oldWorld.state.nullifiers ⊂ newWorld.state.nullifiers := by
-  -- Direct proof: unfold `transact`, then hand back `inputs.k0` as the witness element that's
-  -- in `newWorld` but not `oldWorld`.
-  -- `transact` gives us that `newWorld` is exactly `transactEffects inputs oldWorld`, and its
-  -- preconditions guarantee `k0` is a fresh nullifier, absent from `oldWorld`.
-  obtain ⟨hpre, hagree⟩ := h
-  have hk0New : inputs.k0 ∉ oldWorld.state.nullifiers := hpre.newNullifiers.1
-  -- the new nullifier set is the one `transactEffects` predicts
-  rw [hagree.nullifiers]
-  simp only [transactEffects, transferEffects]
-  split_ifs <;>
-    exact (Finset.ssubset_iff_of_subset Finset.subset_union_left).mpr
-      ⟨inputs.k0, Finset.mem_union_right _ (Finset.mem_insert_self _ _), hk0New⟩
 
 
 -- LEMMA (used by G1b): the same note (amount, secret key, blinding, mint) at the same leaf
 -- index gives the same nullifier. Secret keys are compared directly: two keys could share
 -- a public key `H1 sk` if `H1` collides.
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma same_note_same_nullifier
   (witness1 witness2: Witness)
   (pubInput1 pubInput2: PubInputs)
@@ -100,6 +96,7 @@ lemma same_note_same_nullifier
 
 -- LEMMA (used by G1b): the same commitment at the same leaf index gives the same nullifier,
 -- or an `H1` collision (secret keys) or an `H4` collision (note contents).
+omit [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma same_commitment_same_nullifier_or_collision
   (witness1 witness2: Witness)
   (pubInput1 pubInput2: PubInputs)
@@ -127,6 +124,8 @@ lemma same_commitment_same_nullifier_or_collision
 
 
 -- LEMMA: `moveLamports` in ℤ, when the source can pay.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma moveLamports_apply (b : Pubkey → ℕ) (src dst : Pubkey) (x : ℕ) (hsd : src ≠ dst)
     (hx : x ≤ b src) (k : Pubkey) :
     (moveLamports b src dst x k : ℤ)
@@ -143,23 +142,69 @@ lemma moveLamports_apply (b : Pubkey → ℕ) (src dst : Pubkey) (x : ℕ) (hsd 
 
 -- LEMMA: the effect functions leave the state (tree, nullifiers, pool address, config) to
 -- `transactEffects`.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma nullifierRentEffects_state (inputs: TxInputs) (w: World) :
     (nullifierRentEffects inputs w).state = w.state := rfl
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma transferEffects_state (inputs: TxInputs) (w: World) :
     (transferEffects inputs w).state = w.state := by
   unfold transferEffects; split_ifs <;> rfl
 
+-- LEMMA: the rent step pays each new nullifier account its top-up from the signer. Needs the
+-- signer to be able to pay, and the signer and the two addresses to be three different accounts.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+lemma nullifierRentEffects_balances (inputs : TxInputs) (old : World)
+    (hSolv : old.nullifierTopUp inputs 0 + old.nullifierTopUp inputs 1 ≤ old.balances inputs.s)
+    (hs0 : inputs.s ≠ old.state.newNullifierAccount inputs 0)
+    (hs1 : inputs.s ≠ old.state.newNullifierAccount inputs 1)
+    (h01 : old.state.newNullifierAccount inputs 0 ≠ old.state.newNullifierAccount inputs 1)
+    (x : Pubkey) :
+    ((nullifierRentEffects inputs old).balances x : ℤ) = old.balances x
+      - (if x = inputs.s then (old.nullifierTopUp inputs 0 + old.nullifierTopUp inputs 1 : ℤ) else 0)
+      + (if x = old.state.newNullifierAccount inputs 0 then (old.nullifierTopUp inputs 0 : ℤ) else 0)
+      + (if x = old.state.newNullifierAccount inputs 1 then (old.nullifierTopUp inputs 1 : ℤ) else 0) := by
+  set a0 := old.state.newNullifierAccount inputs 0 with ha0
+  set a1 := old.state.newNullifierAccount inputs 1 with ha1
+  set T0 := old.nullifierTopUp inputs 0 with hT0
+  set T1 := old.nullifierTopUp inputs 1 with hT1
+  set paid0 := moveLamports old.balances inputs.s a0 T0 with hpaid0
+  have hp0 : ∀ y, (paid0 y : ℤ) = old.balances y - (if y = inputs.s then (T0 : ℤ) else 0)
+      + (if y = a0 then (T0 : ℤ) else 0) :=
+    moveLamports_apply _ _ _ _ hs0 (by omega)
+  have hpa1 : paid0 a1 = old.balances a1 := by
+    simp only [hpaid0, moveLamports]
+    rw [Function.update_of_ne (Ne.symm h01), Function.update_of_ne (Ne.symm hs1)]
+  have hT1' : old.nullifierRent - paid0 a1 = T1 := by rw [hpa1]; rfl
+  have hcan1 : T1 ≤ paid0 inputs.s := by
+    have := hp0 inputs.s
+    rw [if_pos rfl, if_neg hs0] at this
+    omega
+  show (moveLamports paid0 inputs.s a1 (old.nullifierRent - paid0 a1) x : ℤ) = _
+  rw [hT1', moveLamports_apply _ _ _ _ hs1 hcan1, hp0]
+  split_ifs <;> ring
+
 -- LEMMA (used by G1c, G3a, G4): the predicted world moves every account by exactly
--- `balanceDelta`. The solvency preconditions rule out ℕ underflow; `poolIsSeparate` keeps
--- the pool's role apart from the paid roles.
+-- `balanceDelta`. The solvency preconditions rule out ℕ underflow; `poolNotRecipient`,
+-- `signerNotPoolNotNullifiers` and `nullifierAccountsCreatable` keep the roles apart where it matters.
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma transactEffects_balances (inputs : TxInputs) (old : World)
-    (hSolv : signerSolvent old.balances inputs.s inputs.extAmt old.nullifierRent)
+    (hSolv : signerSolvent old.balances inputs.s inputs.extAmt
+      (old.nullifierTopUp inputs 0 + old.nullifierTopUp inputs 1))
     (hPool : poolSolvent old.poolBalance old.rentExemptMin inputs.extAmt inputs.f)
-    (hSep : poolIsSeparate inputs old.state.pool) (k : Pubkey) :
+    (hSep : poolNotRecipient inputs old.state.pool) (hPda : signerNotPoolNotNullifiers inputs old.state)
+    (hNew : nullifierAccountsCreatable old.state inputs) (k : Pubkey) :
     ((transactEffects inputs old).balances k : ℤ)
-      = old.balances k + balanceDelta inputs old.state.pool old.nullifierRent k := by
-  obtain ⟨hsP, hAP, htP⟩ := hSep
+      = old.balances k + balanceDelta inputs old k := by
+  obtain ⟨hAP, htP⟩ := hSep
+  obtain ⟨hsP, hs0, hs1⟩ := hPda
+  replace hsP : inputs.s ≠ old.state.pool := fun e => hsP (Or.inl e)
+  obtain ⟨h01, h0P, h1P⟩ := hNew
+  replace h0P : old.state.newNullifierAccount inputs 0 ≠ old.state.pool := fun e => h0P (Or.inl e)
+  replace h1P : old.state.newNullifierAccount inputs 1 ≠ old.state.pool := fun e => h1P (Or.inl e)
   obtain ⟨hPw, hPd⟩ := hPool
   unfold signerSolvent at hSolv
   unfold World.poolBalance at hPw hPd
@@ -169,17 +214,11 @@ lemma transactEffects_balances (inputs : TxInputs) (old : World)
   have hw0P : w0.state.pool = P := by rw [hw0, nullifierRentEffects_state]
   have hw1P : w1.state.pool = P := by rw [hw1, transferEffects_state, hw0P]
   -- the rent step
-  have hrent : ∀ x, (w0.balances x : ℤ) = old.balances x
-      - (if x = inputs.s then 2 * (old.nullifierRent : ℤ) else 0) := by
-    intro x
-    simp only [hw0, nullifierRentEffects]
-    by_cases hxs : x = inputs.s
-    · rw [hxs, Function.update_self, if_pos rfl]
-      have : 2 * old.nullifierRent ≤ old.balances inputs.s := by split_ifs at hSolv <;> omega
-      rw [Nat.cast_sub this]; push_cast; ring
-    · rw [Function.update_of_ne hxs, if_neg hxs]; ring
+  have hrent := nullifierRentEffects_balances inputs old (by split_ifs at hSolv <;> omega)
+    hs0 hs1 h01
+  simp only [← hw0] at hrent
   have hw0Pv : (w0.balances P : ℤ) = old.balances P := by
-    rw [hrent P, if_neg (Ne.symm hsP)]; ring
+    rw [hrent P, if_neg (Ne.symm hsP), if_neg (Ne.symm h0P), if_neg (Ne.symm h1P)]; ring
   -- the transfer step
   have htr : ∀ x, (w1.balances x : ℤ) = w0.balances x
       + (if x = inputs.A ∧ inputs.extAmt < 0 then (inputs.extAmt.natAbs : ℤ) else 0)
@@ -193,13 +232,13 @@ lemma transactEffects_balances (inputs : TxInputs) (old : World)
       · have habs : (inputs.extAmt.natAbs : ℤ) = inputs.extAmt := Int.natAbs_of_nonneg (le_of_lt hpos)
         have hcan : inputs.extAmt.natAbs ≤ w0.balances inputs.s := by
           have h1 := hrent inputs.s
-          rw [if_pos rfl] at h1
+          rw [if_pos rfl, if_neg hs0, if_neg hs1] at h1
           rw [if_pos hpos] at hSolv
           omega
         simp only [hz, if_false, hpos, if_true]
         rw [hw0P, moveLamports_apply _ _ _ _ hsP hcan, habs]
         by_cases hxs : x = inputs.s <;> by_cases hxP : x = P <;>
-          simp [hxs, hxP, hsP, not_lt.mpr (le_of_lt hpos)] <;> (try ring)
+          simp [hxs, hxP, hsP, not_lt.mpr (le_of_lt hpos)]
       · have hneg : inputs.extAmt < 0 := by omega
         have habs : (inputs.extAmt.natAbs : ℤ) = -inputs.extAmt := by omega
         have hcan : inputs.extAmt.natAbs ≤ w0.balances P := by
@@ -211,7 +250,7 @@ lemma transactEffects_balances (inputs : TxInputs) (old : World)
         have hAP' := hAP hneg
         rw [hw0P, moveLamports_apply _ _ _ _ (Ne.symm hAP') hcan, habs]
         by_cases hxA : x = inputs.A <;> by_cases hxP : x = P <;>
-          simp [hxA, hxP, hAP', hneg] <;> (try ring)
+          simp [hxA, hxP, hAP', hneg]; ring
   -- the fee step
   have hfee : inputs.f ≤ w1.balances P := by
     have h1 := htr P
@@ -228,7 +267,8 @@ lemma transactEffects_balances (inputs : TxInputs) (old : World)
       simp only [moveLamports, hf0, Nat.sub_zero, Nat.add_zero, Function.update_eq_self]
     rw [hm, htr k, hrent k]
     unfold balanceDelta
-    split_ifs <;> simp_all <;> ring
+    simp only [hf0, Nat.cast_zero]
+    split_ifs <;> ring
   · rw [hw1P, moveLamports_apply _ _ _ _ (Ne.symm (htP hfpos)) hfee, htr k, hrent k]
     unfold balanceDelta
     split_ifs <;> ring
@@ -241,47 +281,87 @@ lemma sol_balance_correctness_step
   : (newWorld.poolBalance : ℤ) = oldWorld.poolBalance + inputs.extAmt - inputs.f
   := by
   obtain ⟨hpre, heff⟩ := h1
-  obtain ⟨hsP, hAP, htP⟩ := hpre.poolSeparate
+  obtain ⟨hAP, htP⟩ := hpre.poolNotRecipient
+  have hsP : inputs.s ≠ oldWorld.state.pool := fun e => hpre.signerNotPoolNotNullifiers.1 (Or.inl e)
+  have h0P : oldWorld.state.newNullifierAccount inputs 0 ≠ oldWorld.state.pool :=
+    fun e => hpre.nullifierAccountsNew.2.1 (Or.inl e)
+  have h1P : oldWorld.state.newNullifierAccount inputs 1 ≠ oldWorld.state.pool :=
+    fun e => hpre.nullifierAccountsNew.2.2 (Or.inl e)
   have hpool : newWorld.state.pool = oldWorld.state.pool := by
     rw [heff.pool]; simp only [transactEffects, transferEffects_state, nullifierRentEffects_state]
   unfold World.poolBalance
   rw [hpool, heff.balances, transactEffects_balances inputs oldWorld hpre.signerSolvency
-    hpre.poolSolvency hpre.poolSeparate]
+    hpre.poolSolvency hpre.poolNotRecipient hpre.signerNotPoolNotNullifiers hpre.nullifierAccountsNew]
   unfold balanceDelta
   have hA : ¬ (oldWorld.state.pool = inputs.A ∧ inputs.extAmt < 0) := fun h => hAP h.2 h.1.symm
   have hs1 : ¬ (oldWorld.state.pool = inputs.s ∧ inputs.extAmt > 0) := fun h => hsP h.1.symm
   have hs2 : ¬ (oldWorld.state.pool = inputs.s) := fun h => hsP h.symm
-  rw [if_neg hA, if_neg hs1, if_neg hs2, if_pos rfl]
+  have h0 : ¬ (oldWorld.state.pool = oldWorld.state.newNullifierAccount inputs 0) :=
+    fun h => h0P h.symm
+  have h1 : ¬ (oldWorld.state.pool = oldWorld.state.newNullifierAccount inputs 1) :=
+    fun h => h1P h.symm
+  rw [if_neg hA, if_neg hs1, if_neg hs2, if_neg h0, if_neg h1, if_pos rfl]
   rcases Nat.eq_zero_or_pos inputs.f with hf0 | hfpos
   · simp [hf0]
-  · rw [if_neg (fun h => htP hfpos h.symm)]; ring
+  · have ht : ¬ (oldWorld.state.pool = inputs.t) := fun h => htP hfpos h.symm
+    rw [if_neg ht]; ring
 
 -- HELPERS: what happens between transactions changes only the balances and the config.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_tree (w : World) (b : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).state.tree = w.state.tree := rfl
-@[simp] lemma World.withUpdatedValues_nullifiers (w : World) (b : UpdatedValuesBetweenTransacts) :
-    (w.withUpdatedValues b).state.nullifiers = w.state.nullifiers := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+@[simp] lemma World.withUpdatedValues_nullifierAccounts (w : World)
+    (b : UpdatedValuesBetweenTransacts) :
+    (w.withUpdatedValues b).state.nullifierAccounts = w.state.nullifierAccounts := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+@[simp] lemma World.withUpdatedValues_nullifierAddr (w : World) (b : UpdatedValuesBetweenTransacts) :
+    (w.withUpdatedValues b).state.nullifierAddr = w.state.nullifierAddr := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_pool (w : World) (b : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).state.pool = w.state.pool := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_config (w : World) (b : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).state.config = b.config := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_balances (w : World) (b : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).balances = b.balances := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_rentExemptMin (w : World)
     (b : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).rentExemptMin = w.rentExemptMin := rfl
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_nullifierRent (w : World)
     (b : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).nullifierRent = w.nullifierRent := rfl
 /-- The values `w` already has: nothing happened between two transactions. -/
 def UpdatedValuesBetweenTransacts.unchanged (w : World) : UpdatedValuesBetweenTransacts :=
   ⟨w.balances, w.state.config, []⟩
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_self (w : World) :
     w.withUpdatedValues (UpdatedValuesBetweenTransacts.unchanged w) = w := by
   rcases w with ⟨⟨⟩⟩; rfl
-lemma UpdatedValuesBetweenTransacts.Allowed.self (w : World) :
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+lemma UpdatedValuesBetweenTransacts.Allowed.self (w : World) (hfit : ∀ x, w.balances x < 2 ^ 64) :
     UpdatedValuesBetweenTransacts.Allowed w (UpdatedValuesBetweenTransacts.unchanged w) :=
-  ⟨le_rfl, .noChange _⟩
+  ⟨fun _ _ => le_rfl, hfit, .noChange _⟩
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+/-- An allowed change never lowers the pool's balance. -/
+lemma UpdatedValuesBetweenTransacts.Allowed.poolGains {w : World}
+    {b : UpdatedValuesBetweenTransacts} (h : b.Allowed w) :
+    w.poolBalance ≤ b.balances w.state.pool :=
+  h.programAccountsGain _ (.inl rfl)
 /-- The pool's balance just before transaction `j`: after it, plus what was sent to it. -/
 lemma Run.poolBalance_withUpdatedValues {w0 : World} (r : Run w0) (j : ℕ)
     (hj : j < r.txs.length) :
@@ -292,6 +372,8 @@ lemma Run.poolBalance_withUpdatedValues {w0 : World} (r : Run w0) (j : ℕ)
     World.withUpdatedValues_pool, Run.donations] at h ⊢
   omega
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- HELPER: `transferEffects` doesn't touch the tree. -/
 lemma transferEffects_tree (inputs: TxInputs) (oldWorld: World) :
     (transferEffects inputs oldWorld).state.tree = oldWorld.state.tree := by
@@ -299,6 +381,8 @@ lemma transferEffects_tree (inputs: TxInputs) (oldWorld: World) :
   split_ifs <;> rfl
 
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- HELPER: a value in the range of `Function.update f i v` is `v`, or was already in
     the range of `f`. -/
 lemma mem_range_update_or_mem_range {α β} [DecidableEq α] (f: α → β) (i: α) (v y: β)
@@ -309,11 +393,13 @@ lemma mem_range_update_or_mem_range {α β} [DecidableEq α] (f: α → β) (i: 
   · exact Or.inl hx.symm
   · exact Or.inr ⟨x, hx⟩
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- HELPER: `appendEffects` writes its new root into the next `history` slot. -/
 lemma appendEffects_history (c: F) (t: Tree) :
     (appendEffects c t).history
       = Function.update t.history (t.rootIndex + 1) (appendEffects c t).root := rfl
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- HELPER: `nextIndex` of `foldAppend cs initTree` is `cs.length`. -/
 lemma foldAppend_nextIndex (cs : List F) : (foldAppend cs initTree).nextIndex = cs.length := by
   induction cs using List.reverseRecOn with
@@ -333,6 +419,8 @@ lemma foldAppend_nextIndex (cs : List F) : (foldAppend cs initTree).nextIndex = 
 -- (`opening_forward_preservation`): a written leaf keeps a valid opening as leaves are added.
 
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma foldUpTo_congr {α : Type} : ∀ (n : ℕ) {f f' : α → ℕ → α} (x : α),
     (∀ y k, k < n → f y k = f' y k) → foldUpTo f n x = foldUpTo f' n x
   | 0, _, _, x, _ => by simp [foldUpTo]
@@ -341,6 +429,8 @@ lemma foldUpTo_congr {α : Type} : ∀ (n : ℕ) {f f' : α → ℕ → α} (x :
     rw [foldUpTo_congr n x (fun y k hk => hh y k (Nat.lt_succ_of_lt hk))]
     exact hh _ n (Nat.lt_succ_self n)
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma fin_foldl_eq_foldUpTo {α : Type} :
     ∀ (n : ℕ) (g : α → Fin n → α) (x : α),
       Fin.foldl n g x = foldUpTo (fun x h => if hh : h < n then g x ⟨h, hh⟩ else x) n x
@@ -360,6 +450,8 @@ lemma fin_foldl_eq_foldUpTo {α : Type} :
     simp only [foldUpTo, dif_pos (Nat.lt_succ_self n)]
     rfl
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- `fin_foldl_eq_foldUpTo` for an `f` that agrees with `g` pointwise. -/
 lemma fin_foldl_eq_foldUpTo_plain {α : Type} {n : ℕ} (g : α → Fin n → α) (f : α → ℕ → α)
     (hagree : ∀ x (h : ℕ) (hh : h < n), f x h = g x ⟨h, hh⟩) (x : α) :
@@ -371,16 +463,24 @@ lemma fin_foldl_eq_foldUpTo_plain {α : Type} {n : ℕ} (g : α → Fin n → α
 
 -- HELPER: small `Nat.testBit`/`>>>` facts the carry-propagation arguments below rely on.
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma testBit_shiftRight_eq (k h : ℕ) : Nat.testBit k h = decide ((k >>> h) % 2 = 1) := by
   rw [← Nat.testBit_zero (k >>> h), Nat.testBit_shiftRight, Nat.add_zero]
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma shiftRight_succ_eq (k h : ℕ) : k >>> h = 2 * (k >>> (h+1)) + (k >>> h) % 2 := by
   rw [Nat.shiftRight_succ]; omega
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma div_two_shiftRight (n h : ℕ) : n >>> (h+1) = (n / 2) >>> h := by
   rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, pow_succ, Nat.div_div_eq_div_mul,
       Nat.mul_comm]
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- Binary increment: if bit `h` of `n+1` is set, either it was already set (and the
     height-`h` block index is unchanged), or it was just flipped (and the index moves up
     by one). -/
@@ -417,10 +517,14 @@ lemma testBit_succ_cases : ∀ (h n : ℕ), Nat.testBit (n+1) h = true →
       · exact Or.inl ⟨hbt, by rw [div_two_shiftRight, div_two_shiftRight, hnd, hn1d]; exact hs⟩
       · exact Or.inr ⟨hbf, by rw [div_two_shiftRight, div_two_shiftRight, hnd, hn1d]; exact hs⟩
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma div_mul_le (n h : ℕ) : (n >>> h) * 2^h ≤ n := by
   rw [Nat.shiftRight_eq_div_pow]
   exact Nat.div_mul_le_self n (2^h)
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- The block after leaf `n`'s height-`h` block starts after position `n`. -/
 lemma succ_le_shiftRight_succ_mul (n h : ℕ) : n + 1 ≤ (n >>> h + 1) * 2^h := by
   rw [Nat.shiftRight_eq_div_pow]
@@ -435,17 +539,20 @@ lemma succ_le_shiftRight_succ_mul (n h : ℕ) : n + 1 ≤ (n >>> h + 1) * 2^h :=
 -- HELPER: `treeHash` under appending: a block inside the old list doesn't change
 -- (`treeHash_ext`), and a block past the end is the zero hash (`treeHash_zero`).
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma leafAt_append_left (cs extra : List F) (i : ℕ) (h : i < cs.length) :
     leafAt (cs ++ extra) i = leafAt cs i := by
   unfold leafAt
   have hlen : (cs ++ extra).length = cs.length + extra.length := by simp
   rw [dif_pos (by omega : i < (cs ++ extra).length), dif_pos h, List.getElem_append_left h]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma leafAt_own (cs : List F) (y : F) : leafAt (cs ++ [y]) cs.length = y := by
   unfold leafAt
   rw [dif_pos (by simp : cs.length < (cs ++ [y]).length)]
   simp
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma treeHash_ext (cs extra : List F) : ∀ (h idx : ℕ), (idx+1) * 2^h ≤ cs.length →
     treeHash (cs ++ extra) h idx = treeHash cs h idx
   | 0, idx, hb => by
@@ -462,6 +569,7 @@ lemma treeHash_ext (cs extra : List F) : ∀ (h idx : ℕ), (idx+1) * 2^h ≤ cs
       rw [show 2*idx+1+1 = 2*idx+2 from rfl]; exact hb
     rw [treeHash_ext cs extra h (2*idx) hleft, treeHash_ext cs extra h (2*idx+1) hright]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma treeHash_zero (cs : List F) : ∀ (h idx : ℕ), cs.length ≤ idx * 2^h →
     treeHash cs h idx = Z h
   | 0, idx, hb => by
@@ -491,6 +599,7 @@ lemma treeHash_zero (cs : List F) : ∀ (h idx : ℕ), cs.length ≤ idx * 2^h �
         level 1:     0     1         2     3      ← 3 is on leaf 6's path; its sibling is 2
                     / \   / \       / \   / \
         level 0:   0   1 2   3     4   5 6   7 -/
+-- E: ok
 def siblingIdx (k h : ℕ) : ℕ := if Nat.testBit k h then k >>> h - 1 else k >>> h + 1
 
 /-- `canonicalOpening cs k`: the real Merkle path of leaf `k` in the tree with leaves `cs`:
@@ -505,6 +614,7 @@ def canonicalOpening (cs : List F) (k : Fin (2^26)) : Opening where
 -- HELPER: the canonical opening of any `k` hashes to the tree's root (pure path
 -- arithmetic, independent of `appendEffects`).
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma calcRoot_canonicalOpening_aux (cs : List F) (k : ℕ) :
     ∀ H : ℕ, foldUpTo (fun acc h =>
         if Nat.testBit k h then H2 (treeHash cs h (siblingIdx k h)) acc
@@ -540,6 +650,7 @@ lemma calcRoot_canonicalOpening_aux (cs : List F) (k : ℕ) :
       have hown : k >>> H = 2 * (k >>> (H+1)) := by omega
       simp [hbf, hidx, hown]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma calcRoot_canonicalOpening (cs : List F) (k : Fin (2^26)) :
     (canonicalOpening cs k).calcRoot (leafAt cs k.val) = treeHash cs 26 0 := by
   unfold Opening.calcRoot
@@ -555,6 +666,7 @@ lemma calcRoot_canonicalOpening (cs : List F) (k : Fin (2^26)) :
 
 -- HELPER: going up the canonical opening, the node reached at level `h` is the tree's node
 -- above leaf `k`; so the pair it hashes at level `h` is `realInputsAt`.
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma canonical_nodeAt (cs : List F) (k : Fin (2^26)) : ∀ h, h ≤ 26 →
     (canonicalOpening cs k).nodeAt (leafAt cs k.val) h = treeHash cs h (k.val >>> h)
   | 0, _ => by simp [Opening.nodeAt, treeHash]
@@ -577,6 +689,7 @@ lemma canonical_nodeAt (cs : List F) (k : Fin (2^26)) : ∀ h, h ≤ 26 →
     rw [calcRoot_canonicalOpening_aux cs k.val h]
     rfl
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma canonical_inputsAt (cs : List F) (k : Fin (2^26)) (h : ℕ) (hh : h < 26) :
     (canonicalOpening cs k).inputsAt (leafAt cs k.val) h = realInputsAt cs k.val h := by
   have hs : (canonicalOpening cs k).sibling h = treeHash cs h (siblingIdx k.val h) := by
@@ -612,11 +725,13 @@ def appendBody (n : ℕ) : (F × (Fin 26 → F)) → Fin 26 → (F × (Fin 26 �
 def appendBodyN (n : ℕ) : (F × (Fin 26 → F)) → ℕ → (F × (Fin 26 → F)) :=
   fun x h => if hh : h < 26 then appendBody n x ⟨h, hh⟩ else x
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma appendEffects_eq (c : F) (t : Tree) :
     (appendEffects c t).root = (Fin.foldl 26 (appendBody t.nextIndex) (c, t.subtrees)).1
     ∧ (appendEffects c t).subtrees = (Fin.foldl 26 (appendBody t.nextIndex) (c, t.subtrees)).2 := by
   constructor <;> rfl
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- Loop invariant of `appendEffects` after the first `H ≤ 26` heights: the running hash
     is the block containing position `n`; each processed slot (`h < H`) is unchanged if
     bit `h` of `n` is set, else holds the just-completed block; other slots are
@@ -746,6 +861,7 @@ lemma appendFold_aux (n : ℕ) (cs : List F) (hcs : cs.length = n) (y : F)
         rw [Function.update_of_ne hne]
         exact ih2 h (by omega)
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- `appendFold_aux` at `H = 26`, restated with the bits of the new length (via
     `testBit_succ_cases`), as `foldAppend_spec` needs. -/
 lemma appendEffects_root_subtrees (cs : List F) (hcap : cs.length < 2^26) (y : F)
@@ -799,6 +915,7 @@ lemma appendEffects_root_subtrees (cs : List F) (hcap : cs.length < 2^26) (y : F
       generalize n >>> h.val = m
       omega
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- `foldAppend cs initTree` (with `cs.length < 2^26`) is the expected tree: `nextIndex`
     is `cs.length`, `root` is the `treeHash` root, and every `subtrees` slot
     `appendEffects` reads holds the right completed block. -/
@@ -844,11 +961,13 @@ lemma foldAppend_spec : ∀ cs : List F, cs.length < 2^26 →
 -- collision.
 
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma stepFn_eq (k : ℕ) (sib : ℕ → F) (acc : F) (h : ℕ) :
     stepFn k sib acc h = H2 (stepPair k sib acc h).1 (stepPair k sib acc h).2 := by
   unfold stepFn stepPair
   split_ifs <;> rfl
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma telescope (k : ℕ) (sib1 sib2 : ℕ → F) (leaf1 leaf2 : F) : ∀ H : ℕ,
     foldUpTo (stepFn k sib1) H leaf1 = foldUpTo (stepFn k sib2) H leaf2 →
     (leaf1 = leaf2 ∧ ∀ h, h < H → sib1 h = sib2 h)
@@ -883,6 +1002,7 @@ lemma telescope (k : ℕ) (sib1 sib2 : ℕ → F) (leaf1 leaf2 : F) : ∀ H : �
 -- (the zero leaf if unwritten), or the two paths give a `PathCollision`.
 
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma calcRoot_eq_foldUpTo (O : Opening) (leaf : F) :
     O.calcRoot leaf = foldUpTo (stepFn O.index.val (OpeningSib O)) 26 leaf := by
   unfold Opening.calcRoot
@@ -892,6 +1012,7 @@ lemma calcRoot_eq_foldUpTo (O : Opening) (leaf : F) :
   rw [dif_pos hh]
 
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma opening_extractable_or_collision
     (cs : List F) (hcap : cs.length < 2^26) (O : Opening) (c : F)
     (hValid : O.Valid c (foldAppend cs initTree).root) :
@@ -918,6 +1039,7 @@ lemma opening_extractable_or_collision
 
 -- LEMMA (used by G3a): preservation. A written leaf `k` of `cs` keeps a valid opening at
 -- index `k` after more leaves are appended.
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma opening_forward_preservation
     (cs later : List F) (k : ℕ) (hk : k < cs.length) (c : F) (hc : cs[k]'hk = c)
     (hcap : (cs ++ later).length < 2^26) :
@@ -949,6 +1071,8 @@ lemma config_and_rent_exempt_min_step
   · rw [heff.rentExemptMin]; unfold transactEffects transferEffects; split_ifs <;> rfl
 
 -- LEMMA (used by G5): allowed admin changes compose.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma ReachableByAdminChanges.trans {a b : List AdminChange} {c c' c'' : config}
     (h₁ : ReachableByAdminChanges a c c') (h₂ : ReachableByAdminChanges b c' c'') :
     ReachableByAdminChanges (a ++ b) c c'' := by
@@ -958,6 +1082,8 @@ lemma ReachableByAdminChanges.trans {a b : List AdminChange} {c c' c'' : config}
 
 -- LEMMA (used by G5): an allowed admin change keeps the authorities and the limits on the fee
 -- error margin and the fee rates.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma AdminChange.apply_keeps {ch : AdminChange} {c c' : config}
     (h : ch.apply c = .accepted c') :
     c'.authority = c.authority ∧ c'.limitAuthority = c.limitAuthority ∧
@@ -971,6 +1097,8 @@ lemma AdminChange.apply_keeps {ch : AdminChange} {c c' : config}
   · split_ifs at h
     · cases h; exact ⟨rfl, rfl, id, id, id⟩
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma ReachableByAdminChanges.keeps {chs : List AdminChange} {c c' : config}
     (h : ReachableByAdminChanges chs c c') :
     c'.authority = c.authority ∧ c'.limitAuthority = c.limitAuthority ∧
@@ -1002,6 +1130,8 @@ lemma config_and_rent_exempt_min_constant
 
 
 -- HELPER: a zero input is trivially bounded, so the `≠ 0` hypothesis can be dropped.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma inAmt_val_bound (witness : Witness)
     (hInBound : ∀ i, witness.inAmt i ≠ 0 → (witness.inAmt i).val < 2^248) :
     ∀ i, (witness.inAmt i).val < 2^248 := by
@@ -1012,6 +1142,8 @@ lemma inAmt_val_bound (witness : Witness)
 
 -- HELPER: an `F` equation between integers is an integer equation when their difference
 -- is below `p`.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma zmod_eq_iff_int_eq (a b : ℤ) (hbound : |a - b| < (p:ℤ)) (heq : (a : F) = (b : F)) :
     a = b := by
   have hdvd : (p:ℤ) ∣ (a - b) := (ZMod.intCast_eq_intCast_iff_dvd_sub b a p).mp heq.symm
@@ -1020,6 +1152,8 @@ lemma zmod_eq_iff_int_eq (a b : ℤ) (hbound : |a - b| < (p:ℤ)) (heq : (a : F)
 
 -- LEMMA (used by G1c): one step, in ℤ: output value − input value = extAmt − f. Lifts
 -- `amountConservation` from `F`; needs every amount below `2^248`, so nothing wraps mod `p`.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma value_delta_eq_ext_sub_fee
     (witness : Witness) (pubInputs : PubInputs) (extAmt : ℤ) (f : ℕ)
     (hAC : witness.inAmt 0 + witness.inAmt 1 + pubInputs.pubAmt = witness.outAmt 0 + witness.outAmt 1)
@@ -1065,6 +1199,7 @@ lemma value_delta_eq_ext_sub_fee
 
 -- HELPERS: the root's bytes and the root's field element (`knownRoot`, `canonicalInputs`).
 
+omit [PoseidonHashes] in
 /-- An accepted transaction's root is a known root. -/
 lemma transactPreconditions.rootKnown {inputs : TxInputs} {w : World}
     (h : transactPreconditions inputs w) : rootKnown w.state.tree inputs.R := by
@@ -1072,6 +1207,8 @@ lemma transactPreconditions.rootKnown {inputs : TxInputs} {w : World}
   obtain ⟨_, _, he⟩ := h.canonicalInputs 0
   rw [he] at hR; exact hR
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- Canonically encoded, a known root's bytes are known. -/
 lemma rootBytesKnown_of {T : Tree} {inputs : TxInputs} (hEnc : publicInputsEncoded inputs)
     (h : rootKnown T inputs.R) : rootBytesKnown T (inputs.pubInputBytes 0) :=
@@ -1087,9 +1224,13 @@ lemma Run.WitnessesFor.relation {w0 : World} {r : Run w0} {wit : ℕ → Witness
 
 -- LEMMAS (not for review) about `leaves`.
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma leaves_append (a b : List TxInputs) : leaves (a ++ b) = leaves a ++ leaves b := by
   simp [leaves, List.flatMap_append]
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma leaves_length (txs : List TxInputs) : (leaves txs).length = 2 * txs.length := by
   induction txs with
   | nil => rfl
@@ -1098,6 +1239,7 @@ lemma leaves_length (txs : List TxInputs) : (leaves txs).length = 2 * txs.length
       List.length_nil] at ih ⊢
     omega
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma leafAt_cons_cons (a b : F) (L : List F) (n : ℕ) :
     leafAt (a :: b :: L) (n + 2) = leafAt L n := by
   unfold leafAt
@@ -1105,12 +1247,14 @@ lemma leafAt_cons_cons (a b : F) (L : List F) (n : ℕ) :
   · rw [dif_pos (by simp; omega), dif_pos h]; simp
   · rw [dif_neg (by simp; omega), dif_neg h]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 lemma leafAt_take (cs : List F) (k pos : ℕ) (h : pos < k) : leafAt (cs.take k) pos = leafAt cs pos := by
   unfold leafAt
   by_cases hpos : pos < cs.length
   · rw [dif_pos (by simp; omega), dif_pos hpos]; simp
   · rw [dif_neg (by simp; omega), dif_neg hpos]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- Leaf `2m + o` is output `o` of transaction `m`. -/
 lemma leafAt_leaves (txs : List TxInputs) (m : ℕ) (hm : m < txs.length) (o : Fin 2) :
     leafAt (leaves txs) (2 * m + o.val) = txs[m].pubInputs.outCommitments o := by
@@ -1151,6 +1295,8 @@ lemma Run.reachable {w0 : World} (r : Run w0) :
     intro hj
     exact ReachableWorld.extend _ _ (ih (by omega)) (r.allowed j (by omega)) (r.step j (by omega))
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 /-- Two updates in a row are one: the second replaces the values the first set. -/
 @[simp] lemma World.withUpdatedValues_twice (w : World) (b b' : UpdatedValuesBetweenTransacts) :
     (w.withUpdatedValues b).withUpdatedValues b' = w.withUpdatedValues b' := rfl
@@ -1160,17 +1306,20 @@ def UpdatedValuesBetweenTransacts.andThen (b b' : UpdatedValuesBetweenTransacts)
     UpdatedValuesBetweenTransacts :=
   { b' with adminChanges := b.adminChanges ++ b'.adminChanges }
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 @[simp] lemma World.withUpdatedValues_andThen (w : World) (b b' : UpdatedValuesBetweenTransacts) :
     w.withUpdatedValues (b.andThen b') = w.withUpdatedValues b' := rfl
 
-/-- Two allowed changes in a row are allowed: the pool's balance only grew, and the config only
-    changed by the two lists of admin changes, in order. -/
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+/-- Two allowed changes in a row are allowed: the program's accounts only gained, and the config
+    only changed by the two lists of admin changes, in order. -/
 lemma UpdatedValuesBetweenTransacts.Allowed.trans {w : World} {b b' : UpdatedValuesBetweenTransacts}
     (h : b.Allowed w)
-    (h' : b'.Allowed (w.withUpdatedValues b)) : (b.andThen b').Allowed w := by
-  refine ⟨le_trans h.poolGains ?_, h.config.trans ?_⟩
-  · exact h'.poolGains
-  · exact h'.config
+    (h' : b'.Allowed (w.withUpdatedValues b)) : (b.andThen b').Allowed w :=
+  ⟨fun x hx => le_trans (h.programAccountsGain x hx) (h'.programAccountsGain x hx),
+    h'.balancesFit, h.config.trans h'.config⟩
 
 /-- A run extended by one more transaction: what happened after its last transaction (allowed),
     then the transaction. -/
@@ -1305,6 +1454,7 @@ lemma Run.final_nextIndex {params : InitParams} (r : Run (initWorld params)) :
   have h := (r.tree r.txs.length le_rfl).1
   rw [show r.final = r.ws r.txs.length from rfl, h, foldAppend_nextIndex, r.leaves_take_length _ le_rfl]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- The current root of a `foldAppend` tree is in its history. -/
 lemma foldAppend_root_mem_history (cs : List F) :
     (foldAppend cs initTree).root ∈ Set.range (foldAppend cs initTree).history := by
@@ -1317,30 +1467,115 @@ lemma foldAppend_root_mem_history (cs : List F) :
     rw [this, appendEffects_history]
     exact Function.update_self _ _ _
 
-/-- A nullifier spent by transaction `j` is in the nullifier set of every later world. -/
-lemma Run.nullifier_spent {w0 : World} (r : Run w0) (j : ℕ) (hj : j < r.txs.length) (i : Fin 2) :
-    ∀ j', j < j' → j' ≤ r.txs.length → r.txs[j].pubInputs.nullifiers i ∈ (r.ws j').state.nullifiers := by
+-- HELPERS (used by G1b, G3a): a field element has one canonical encoding.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+lemma natOfLE_injective : ∀ (l l' : Bytes), l.length = l'.length → natOfLE l = natOfLE l' → l = l'
+  | [], [], _, _ => rfl
+  | b :: l, b' :: l', hlen, h => by
+    change b.toNat + 256 * natOfLE l = b'.toNat + 256 * natOfLE l' at h
+    have hb : b.toNat < 256 := b.isLt
+    have hb' : b'.toNat < 256 := b'.isLt
+    have h1 : b.toNat = b'.toNat := by omega
+    have h2 : natOfLE l = natOfLE l' := by omega
+    rw [BitVec.eq_of_toNat_eq h1, natOfLE_injective l l' (by simpa using hlen) h2]
+
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+lemma natOfBE_eq_natOfLE_reverse (l : Bytes) : natOfBE l = natOfLE l.reverse := by
+  unfold natOfBE natOfLE
+  rw [List.foldr_reverse]
+  congr 1
+  funext acc b; ring
+
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+lemma canonicalEncoding_unique {bs bs' : Bytes} {x : F} (h : canonicalEncoding bs x)
+    (h' : canonicalEncoding bs' x) : bs = bs' := by
+  obtain ⟨hl, hlt, hx⟩ := h
+  obtain ⟨hl', hlt', hx'⟩ := h'
+  have hv : natOfBE bs = natOfBE bs' := by
+    rw [← ZMod.val_natCast_of_lt hlt, ← ZMod.val_natCast_of_lt hlt', hx, hx']
+  rw [natOfBE_eq_natOfLE_reverse, natOfBE_eq_natOfLE_reverse] at hv
+  have := natOfLE_injective _ _ (by simp [hl, hl']) hv
+  simpa using congrArg List.reverse this
+
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
+/-- The bytes of input nullifier `i` encode that nullifier, when the public inputs are sent
+    canonically. -/
+lemma nullifierBytes_canonical (inputs : TxInputs) (h : publicInputsEncoded inputs) (i : Fin 2) :
+    canonicalEncoding (inputs.nullifierBytes i) (inputs.pubInputs.nullifiers i) := by
+  fin_cases i
+  · exact h 3
+  · exact h 4
+
+-- LEMMA (used by G1b): one `transact` step keeps every nullifier account.
+lemma nullifierAccounts_subset_step (oldWorld newWorld : World) (inputs : TxInputs)
+    (h : transact inputs oldWorld newWorld) :
+    oldWorld.state.nullifierAccounts ⊆ newWorld.state.nullifierAccounts := by
+  rw [h.2.nullifierAccounts]
+  show _ ⊆ (transferEffects inputs (nullifierRentEffects inputs oldWorld)).state.nullifierAccounts ∪ _
+  rw [transferEffects_state, nullifierRentEffects_state]
+  exact Finset.subset_union_left
+
+/-- The nullifier accounts' addresses stay those of the run's start. -/
+lemma Run.nullifierAddr_eq {w0 : World} (r : Run w0) :
+    ∀ j ≤ r.txs.length, (r.ws j).state.nullifierAddr = w0.state.nullifierAddr := by
+  intro j
+  induction j with
+  | zero => intro _; rw [r.start]
+  | succ j ih =>
+    intro hj
+    rw [(r.step j (by omega)).2.nullifierAddr, ← ih (by omega)]
+    show (transferEffects _ (nullifierRentEffects _ _)).state.nullifierAddr = _
+    rw [transferEffects_state, nullifierRentEffects_state]
+    rfl
+
+/-- Transaction `j` creates the account of its input `i` at the run's address for it. -/
+lemma Run.nullifier_account_created {w0 : World} (r : Run w0) (j : ℕ) (hj : j < r.txs.length)
+    (i : Fin 2) : ∀ j', j < j' → j' ≤ r.txs.length →
+      w0.state.nullifierAddr i (r.txs[j].nullifierBytes i) ∈ (r.ws j').state.nullifierAccounts := by
   intro j' hjj'
   induction j' with
   | zero => omega
   | succ j' ih =>
     intro hj'
     by_cases hlt : j < j'
-    · exact (nullifier_set_monotonicity_step _ _ _ (r.step j' (by omega))).subset (ih hlt (by omega))
+    · exact nullifierAccounts_subset_step _ _ _ (r.step j' (by omega)) (ih hlt (by omega))
     · have hjeq : j = j' := by omega
       subst hjeq
-      obtain ⟨_, hagree⟩ := r.step j hj
-      rw [hagree.nullifiers]
-      simp only [transactEffects, transferEffects]
-      fin_cases i <;> split_ifs <;> simp [TxInputs.pubInputs]
+      rw [(r.step j hj).2.nullifierAccounts]
+      show _ ∈ (transferEffects _ (nullifierRentEffects _ _)).state.nullifierAccounts ∪ _
+      have ha := r.nullifierAddr_eq j hj.le
+      apply Finset.mem_union_right
+      fin_cases i <;> simp [State.newNullifierAccount, ha]
 
-/-- A nullifier spent by transaction `j` was not in the nullifier set before it. -/
+/-- A nullifier spent by transaction `j` is spent in every later world. -/
+lemma Run.nullifier_spent {w0 : World} (r : Run w0) (j : ℕ) (hj : j < r.txs.length) (i : Fin 2) :
+    ∀ j', j < j' → j' ≤ r.txs.length → (r.ws j').state.spent (r.txs[j].nullifierBytes i) := by
+  intro j' hjj' hj'
+  have hm := r.nullifier_account_created j hj i j' hjj' hj'
+  rw [← r.nullifierAddr_eq j' hj'] at hm
+  fin_cases i
+  · exact Or.inl hm
+  · exact Or.inr hm
+
+/-- A nullifier spent by transaction `j` was not spent before it. -/
 lemma Run.nullifier_fresh {w0 : World} (r : Run w0) (j : ℕ) (hj : j < r.txs.length) (i : Fin 2) :
-    r.txs[j].pubInputs.nullifiers i ∉ (r.ws j).state.nullifiers := by
+    ¬ (r.ws j).state.spent (r.txs[j].nullifierBytes i) := by
   have hfresh := (r.step j hj).1.newNullifiers
   fin_cases i
   · exact hfresh.1
   · exact hfresh.2
+
+/-- Two transactions of a run that reveal the same nullifier send the same bytes for it. -/
+lemma Run.nullifierBytes_eq {w0 : World} (r : Run w0) {j j' : ℕ} (hj : j < r.txs.length)
+    (hj' : j' < r.txs.length) {i i' : Fin 2}
+    (hN : r.txs[j].pubInputs.nullifiers i = r.txs[j'].pubInputs.nullifiers i') :
+    r.txs[j].nullifierBytes i = r.txs[j'].nullifierBytes i' :=
+  canonicalEncoding_unique (nullifierBytes_canonical _ (r.step j hj).1.canonicalInputs i)
+    (by rw [hN]; exact nullifierBytes_canonical _ (r.step j' hj').1.canonicalInputs i')
 
 /-- The pool's SOL after the first `j` transactions: rent reserve plus their `extAmt − f`
     plus the donations before them. -/
@@ -1434,7 +1669,7 @@ theorem no_double_spend
   · exfalso
     rcases lt_trichotomy j j' with hlt | heq | hgt
     · have hin := r.nullifier_spent j hj i j' hlt hj'.le
-      rw [hN] at hin
+      rw [r.nullifierBytes_eq hj hj' hN] at hin
       exact r.nullifier_fresh j' hj' i' hin
     · subst heq
       have hii : i ≠ i' := fun h => hdiff (by rw [h])
@@ -1445,7 +1680,7 @@ theorem no_double_spend
       · exact hnd hN.symm
       · exact hii rfl
     · have hin := r.nullifier_spent j' hj' i' j hgt hj.le
-      rw [← hN] at hin
+      rw [← r.nullifierBytes_eq hj hj' hN] at hin
       exact r.nullifier_fresh j hj i hin
   · exact hH1
   · exact absurd hnote hH4.ne
@@ -1601,6 +1836,8 @@ theorem honest_note_spent_only_with_owner_key
 -- LEMMAS (used by G2a): the Borsh encoding of the external data is injective on in-range
 -- values, so equal bytes mean equal fields.
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma natToBytesLE_succ (w n : ℕ) :
     natToBytesLE (w+1) n = BitVec.ofNat 8 n :: natToBytesLE w (n >>> 8) := by
   unfold natToBytesLE
@@ -1612,9 +1849,13 @@ lemma natToBytesLE_succ (w n : ℕ) :
   rw [← Nat.shiftRight_add]
   congr 2; simp only [Nat.succ_eq_add_one]; ring
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma natToBytesLE_length (w n : ℕ) : (natToBytesLE w n).length = w := by
   simp [natToBytesLE]
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma natOfLE_natToBytesLE : ∀ (w n : ℕ), natOfLE (natToBytesLE w n) = n % 2^(8*w)
   | 0, n => by simp [natToBytesLE, natOfLE, Nat.mod_one]
   | w+1, n => by
@@ -1625,6 +1866,8 @@ lemma natOfLE_natToBytesLE : ∀ (w n : ℕ), natOfLE (natToBytesLE w n) = n % 2
     rw [show 8 * (w+1) = 8 + 8 * w by ring, pow_add, Nat.mod_mul]
     norm_num
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma natOfBE_reverse (l : Bytes) : natOfBE l.reverse = natOfLE l := by
   unfold natOfBE natOfLE
   rw [List.foldl_reverse]
@@ -1635,6 +1878,8 @@ lemma natOfBE_reverse (l : Bytes) : natOfBE l.reverse = natOfLE l := by
     field element. -/
 def encodeBE32 (x : F) : Bytes := (natToBytesLE 32 x.val).reverse
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma canonicalEncoding_encodeBE32 (x : F) : canonicalEncoding (encodeBE32 x) x := by
   have hx : x.val < p := ZMod.val_lt x
   have hp : p < 2^(8*32) := by norm_num [p]
@@ -1643,23 +1888,33 @@ lemma canonicalEncoding_encodeBE32 (x : F) : canonicalEncoding (encodeBE32 x) x 
   refine ⟨by simp [encodeBE32, natToBytesLE_length], by rw [hv]; exact hx, ?_⟩
   rw [hv]; exact ZMod.natCast_zmod_val x
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma natToBytesLE_inj (w n m : ℕ) (hn : n < 2^(8*w)) (hm : m < 2^(8*w))
     (h : natToBytesLE w n = natToBytesLE w m) : n = m := by
   have := congrArg natOfLE h
   rwa [natOfLE_natToBytesLE, natOfLE_natToBytesLE, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt hm] at this
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma PubkeyToBytes_inj (a b : Pubkey) (h : PubkeyToBytes a = PubkeyToBytes b) : a = b := by
   unfold PubkeyToBytes at h
   have ha := a.isLt; have hb := b.isLt
   exact BitVec.eq_of_toNat_eq (natToBytesLE_inj 32 _ _ (by norm_num at ha ⊢; omega)
     (by norm_num at hb ⊢; omega) h)
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma u64LE_inj (n m : ℕ) (hn : n < 2^64) (hm : m < 2^64) (h : u64LE n = u64LE m) : n = m :=
   natToBytesLE_inj 8 n m (by norm_num at hn ⊢; omega) (by norm_num at hm ⊢; omega) h
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma u32LE_inj (n m : ℕ) (hn : n < 2^32) (hm : m < 2^32) (h : u32LE n = u32LE m) : n = m :=
   natToBytesLE_inj 4 n m (by norm_num at hn ⊢; omega) (by norm_num at hm ⊢; omega) h
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma i64LE_inj (x y : ℤ) (hx : -2^63 ≤ x ∧ x < 2^63) (hy : -2^63 ≤ y ∧ y < 2^63)
     (h : i64LE x = i64LE y) : x = y := by
   unfold i64LE at h
@@ -1670,6 +1925,8 @@ lemma i64LE_inj (x y : ℤ) (hx : -2^63 ≤ x ∧ x < 2^63) (hy : -2^63 ≤ y �
   have := natToBytesLE_inj 8 _ _ (by norm_num; omega) (by norm_num; omega) h
   omega
 
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma serealizeExternalData_inj (T T' : TxInputs)
     (hT : amountsInRange T.extAmt T.f) (hT' : amountsInRange T'.extAmt T'.f)
     (h0 : T.encOut0.length < 2^32) (h1 : T.encOut1.length < 2^32)
@@ -1715,6 +1972,7 @@ theorem same_public_inputs_same_external_data
     exact congrArg PubInputs.extDataHash hSame
 
 -- PROOF of G2b. Statement and explanation: `Spec/Statements.lean`.
+omit [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 theorem shared_nullifier_requires_owner_key
     (x x' : PubInputs) (w w' : Witness) (hRel : RelationS x w) (hRel' : RelationS x' w')
     (i i' : Fin 2) (hShared : x.nullifiers i = x'.nullifiers i') :
@@ -1735,33 +1993,32 @@ theorem shared_nullifier_requires_owner_key
 
 /-! ## G3. Liveness -/
 
--- LEMMA (used by G3a): `transferEffects` doesn't touch the nullifier set.
-lemma transferEffects_nullifiers (inputs: TxInputs) (oldWorld: World) :
-    (transferEffects inputs oldWorld).state.nullifiers = oldWorld.state.nullifiers := by
-  unfold transferEffects
-  split_ifs <;> rfl
-
--- LEMMA (used by G3a): every nullifier in the set was revealed by a transaction of the run.
-lemma Run.nullifier_origin {params : InitParams}
+-- LEMMA (used by G3a): every nullifier account was created by a transaction of the run, at the
+-- address of one of its nullifiers.
+lemma Run.nullifierAccount_origin {params : InitParams}
     (r : Run (initWorld params)) :
-    ∀ j ≤ r.txs.length, ∀ x ∈ (r.ws j).state.nullifiers,
-      ∃ j', ∃ (hj' : j' < r.txs.length), ∃ i, r.txs[j'].pubInputs.nullifiers i = x := by
+    ∀ j ≤ r.txs.length, ∀ x ∈ (r.ws j).state.nullifierAccounts,
+      ∃ j', ∃ (hj' : j' < r.txs.length), ∃ i,
+        x = params.nullifierAddr i (r.txs[j'].nullifierBytes i) := by
   intro j
   induction j with
   | zero => intro _ x hx; rw [r.start] at hx; simp [initWorld] at hx
   | succ j ih =>
     intro hj x hx
     have hjn : j < r.txs.length := by omega
-    obtain ⟨_, hagree⟩ := r.step j hjn
-    rw [hagree.nullifiers] at hx
-    simp only [transactEffects, transferEffects_nullifiers, nullifierRentEffects_state, Finset.mem_union, Finset.mem_insert,
-      Finset.mem_singleton] at hx
+    have ha := r.nullifierAddr_eq j hjn.le
+    rw [(r.step j hjn).2.nullifierAccounts] at hx
+    change x ∈ (transferEffects _ (nullifierRentEffects _ _)).state.nullifierAccounts ∪ _ at hx
+    rw [transferEffects_state, nullifierRentEffects_state] at hx
+    simp only [Finset.mem_union, Finset.mem_insert, Finset.mem_singleton] at hx
     rcases hx with hx | hx | hx
     · exact ih (by omega) x hx
-    · exact ⟨j, hjn, 0, by simp [TxInputs.pubInputs, hx]⟩
-    · exact ⟨j, hjn, 1, by simp [TxInputs.pubInputs, hx]⟩
+    · exact ⟨j, hjn, 0, by rw [hx]; simp [State.newNullifierAccount, ha, initWorld]⟩
+    · exact ⟨j, hjn, 1, by rw [hx]; simp [State.newNullifierAccount, ha, initWorld]⟩
 
 -- LEMMA (used by G3a): leaf indices are below `p`, so equal as field elements means equal.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma leafIndex_cast_inj (a b : Fin (2^26)) (h : ((a : ℕ) : F) = ((b : ℕ) : F)) : a = b := by
   have hmod := (ZMod.natCast_eq_natCast_iff' (a : ℕ) (b : ℕ) p).mp h
   have hp : 2^26 < p := by norm_num [p]
@@ -1769,19 +2026,38 @@ lemma leafIndex_cast_inj (a b : Fin (2^26)) (h : ((a : ℕ) : F) = ((b : ℕ) : 
   exact Fin.ext hmod
 
 -- LEMMA (used by G3a): an input whose commitment no input of the run has used at this position
--- has a fresh nullifier, unless an `H3` collision occurs.
+-- has an unspent nullifier, unless an `H3` collision occurs or another nullifier's account is
+-- at one of its addresses.
 lemma unused_input_nullifier_free
     (params : InitParams)
     (r : Run (initWorld params)) (wit : ℕ → Witness) (hwit : r.WitnessesFor wit)
-    (w : Witness) (i : Fin 2)
+    (inputs : TxInputs) (w : Witness) (i : Fin 2)
+    (hcanon : publicInputsEncoded inputs)
+    (hN : inputs.pubInputs.nullifiers i = nullifier (w.inC i) (w.sign i) (w.openings i).index)
     (hnew : ¬ InputUsedInRun r wit w i) :
-    nullifier (w.inC i) (w.sign i) (w.openings i).index ∉ r.final.state.nullifiers
-    ∨ NullifierTakenByCollision r wit w := by
+    ¬ r.final.state.spent (inputs.nullifierBytes i)
+    ∨ NullifierTakenByCollision r wit w ∨ NullifierAddressCollision r inputs := by
   classical
-  by_cases hmem : nullifier (w.inC i) (w.sign i) (w.openings i).index ∈ r.final.state.nullifiers
-  swap; · exact Or.inl hmem
+  by_cases hsp : r.final.state.spent (inputs.nullifierBytes i)
+  swap; · exact Or.inl hsp
   right
-  obtain ⟨j, hj, i', hji⟩ := r.nullifier_origin r.txs.length le_rfl _ hmem
+  have ha := r.nullifierAddr_eq r.txs.length le_rfl
+  obtain ⟨s, hm⟩ : ∃ s, r.final.state.nullifierAddr s (inputs.nullifierBytes i)
+      ∈ r.final.state.nullifierAccounts := by
+    rcases hsp with h | h
+    exacts [⟨0, h⟩, ⟨1, h⟩]
+  obtain ⟨j, hj, i', hx⟩ := r.nullifierAccount_origin r.txs.length le_rfl _ hm
+  by_cases hpair : (s, inputs.nullifierBytes i) = (i', r.txs[j].nullifierBytes i')
+  swap
+  · refine Or.inr (Or.inr (Or.inr ⟨i, s, j, hj, i', ?_, hpair⟩))
+    rw [hx]; show _ = r.final.state.nullifierAddr i' _
+    rw [show r.final = r.ws r.txs.length from rfl, ha]; rfl
+  left
+  -- the same bytes: the same nullifier
+  have hB : inputs.nullifierBytes i = r.txs[j].nullifierBytes i' := congrArg Prod.snd hpair
+  have hji : r.txs[j].pubInputs.nullifiers i' = nullifier (w.inC i) (w.sign i) (w.openings i).index := by
+    rw [← hN, ← (nullifierBytes_canonical _ hcanon i).2.2,
+      ← (nullifierBytes_canonical _ (r.step j hj).1.canonicalInputs i').2.2, hB]
   refine ⟨i, j, hj, i', hji, ?_⟩
   have hH3 : H3 (w.nullifierArgs i).1 (w.nullifierArgs i).2.1 (w.nullifierArgs i).2.2
       = H3 ((wit j).nullifierArgs i').1 ((wit j).nullifierArgs i').2.1 ((wit j).nullifierArgs i').2.2 := by
@@ -1900,6 +2176,7 @@ lemma pool_solvent
     linarith
 
 -- LEMMA (used by G3a): G3a with every hypothesis spelled out.
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- `ownsNote` and `knowsNote` together: the note the spender claims is the note stored at the
     position it opens. -/
 lemma GenuineInput.inNote_eq {wit : ℕ → Witness} {w : Witness} {i : Fin 2} {bound : ℕ}
@@ -1910,6 +2187,7 @@ lemma GenuineInput.inNote_eq {wit : ℕ → Witness} {w : Witness} {i : Fin 2} {
   show (⟨w.inAmt i, H1 (w.inSk i), w.inR i, w.mint⟩ : Note) = _
   rw [← ha, ← hp, ← hb, ← hm]
 
+omit [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing] [Deployment] in
 /-- The equation form of `GenuineInput`, as `spends_are_genuine` proves it. -/
 lemma GenuineInput.of_eq {wit : ℕ → Witness} {w : Witness} {i : Fin 2} {bound : ℕ}
     (h : w.openedPos i < bound ∧ w.inNote i = leafNote wit (w.openedPos i)) :
@@ -1930,7 +2208,8 @@ theorem all_checks_accounted {w0 : World} (r : Run w0) (wit : ℕ → Witness)
     (hHonest : HonestSpend r wit inputs witness k)
     (hLimits : LimitsNotHit r.final inputs)
     (hRootNonzero : inputs.R ≠ 0)
-    (hFresh : nullifiersFresh r.final.state.nullifiers inputs.k0 inputs.k1)
+    (hFresh : nullifiersFresh r.final.state inputs)
+    (hNew : nullifierAccountsCreatable r.final.state inputs)
     (hSolvent : poolSolvent r.final.poolBalance r.final.rentExemptMin inputs.extAmt inputs.f) :
     transactPreconditions inputs r.final where
   knownRoot := rootBytesKnown_of hHonest.wellFormed.encodings ⟨hLimits.inWindow, hRootNonzero⟩
@@ -1942,14 +2221,17 @@ theorem all_checks_accounted {w0 : World} (r : Run w0) (wit : ℕ → Witness)
   validZKP := hHonest.wellFormed.validProof
   newNullifiers := hFresh
   distinctNullifiers := hHonest.circuit.noDuplicateNullifiers
+  nullifierAccountsNew := hNew
   signerSolvency := hHonest.signerCanPay
+  signerNotPoolNotNullifiers := hHonest.signerNotPoolNotNullifiers
   depositLimit := hLimits.depositLimit
   poolSolvency := hSolvent
   treeNotFull := hLimits.treeRoom
   amountRange := hHonest.wellFormed.amountRange
   encOutLength := hHonest.wellFormed.encOutLength
-  poolSeparate := hHonest.wellFormed.poolSeparate
+  poolNotRecipient := hHonest.wellFormed.poolNotRecipient
   signerSignature := hHonest.wellFormed.signed
+  solMint := hHonest.wellFormed.solMint
 
 lemma spendable_core
     (params : InitParams)
@@ -1960,7 +2242,8 @@ lemma spendable_core
     transact inputs r.final (transactEffects inputs r.final)
     ∨ H2ZeroPreimage (treeHash ((leaves r.txs).take k) 25 0, treeHash ((leaves r.txs).take k) 25 1)
     ∨ BreakInSomeSpend r wit
-    ∨ NullifierTakenByCollision r wit witness := by
+    ∨ NullifierTakenByCollision r wit witness
+    ∨ NullifierAddressCollision r inputs := by
   have hk := hHonest.root.isPrefix
   have hRk : inputs.R = (foldAppend ((leaves r.txs).take k) initTree).root := hHonest.root.isPrefixRoot
   have hRoom := hLimits.treeRoom
@@ -1993,17 +2276,30 @@ lemma spendable_core
   by_cases hB : BreakInSomeSpend r wit
   · exact Or.inr (Or.inr (Or.inl hB))
   by_cases hT : NullifierTakenByCollision r wit witness
-  · exact Or.inr (Or.inr (Or.inr hT))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl hT)))
+  by_cases hAC : NullifierAddressCollision r inputs
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hAC)))
   left
-  -- the nullifiers are free
-  have hfree : ∀ i, inputs.pubInputs.nullifiers i ∉ r.final.state.nullifiers := by
+  -- the nullifiers are unspent
+  have hfree : ∀ i, ¬ r.final.state.spent (inputs.nullifierBytes i) := by
     intro i
-    rw [hNullifierCorrectness i]
-    rcases unused_input_nullifier_free params r wit hwit witness i (hUnused i) with h | h
+    rcases unused_input_nullifier_free params r wit hwit inputs witness i
+        hHonest.wellFormed.encodings (hNullifierCorrectness i) (hUnused i) with h | h | h
     · exact h
     · exact absurd h hT
-  have hFresh : nullifiersFresh r.final.state.nullifiers inputs.k0 inputs.k1 :=
-    ⟨hfree 0, hfree 1⟩
+    · exact absurd h hAC
+  have hFresh : nullifiersFresh r.final.state inputs := ⟨hfree 0, hfree 1⟩
+  -- the new nullifier accounts can be created
+  have hProg : ∀ i, ¬ r.final.state.IsProgramAccount (r.final.state.newNullifierAccount inputs i) := by
+    rintro i (h | h | h | h)
+    · exact hAC (Or.inr (Or.inl ⟨i, Or.inl h⟩))
+    · fin_cases i
+      · exact hfree 0 (Or.inl h)
+      · exact hfree 1 (Or.inr h)
+    · exact hAC (Or.inr (Or.inl ⟨i, Or.inr (Or.inl h)⟩))
+    · exact hAC (Or.inr (Or.inl ⟨i, Or.inr (Or.inr h)⟩))
+  have hNew : nullifierAccountsCreatable r.final.state inputs :=
+    ⟨fun h => hAC (Or.inl h), hProg 0, hProg 1⟩
   -- the pool can pay: from G1c
   have hSolvent : poolSolvent r.final.poolBalance r.final.rentExemptMin inputs.extAmt inputs.f := by
     rcases pool_solvent params r wit hwit inputs witness
@@ -2013,8 +2309,8 @@ lemma spendable_core
         hRange with h | h
     · exact h
     · exact absurd h hB
-  refine ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  exact all_checks_accounted r wit inputs witness k hHonest hLimits hR0 hFresh hSolvent
+  refine ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact all_checks_accounted r wit inputs witness k hHonest hLimits hR0 hFresh hNew hSolvent
 
 -- PROOF of G3a. Statement and explanation: `Spec/Statements.lean`.
 
@@ -2027,12 +2323,13 @@ theorem honest_spend_is_accepted
     (inputs : TxInputs) (witness : Witness) (k : ℕ)
     (hHonest : HonestSpend r wit inputs witness k)
     (hLimits : LimitsNotHit r.final inputs) :
-    CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit witness k := by
+    CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit inputs witness k := by
   rcases spendable_core params r wit hwit inputs witness k hHonest hLimits with h | h
   · exact Or.inl h
   · -- `spendable_core` lists the zero-root case first; `SpendBlockedByBreak` lists it last.
-    rcases h with h | h | h
-    exacts [Or.inr (Or.inr (Or.inr h)), Or.inr (Or.inl h), Or.inr (Or.inr (Or.inl h))]
+    rcases h with h | h | h | h
+    exacts [Or.inr (Or.inr (Or.inr (Or.inr h))), Or.inr (Or.inl h), Or.inr (Or.inr (Or.inl h)),
+      Or.inr (Or.inr (Or.inr (Or.inl h)))]
 
 -- LEMMA (used by G3b, G5): the run's recorded admin changes produce the config of each world.
 lemma Run.adminChanges_reachable (params : InitParams) (r : Run (initWorld params)) :
@@ -2059,6 +2356,8 @@ lemma Run.adminChanges_reachable (params : InitParams) (r : Run (initWorld param
 
 -- LEMMA (used by G3b): a withdrawal's fee of at least its amount passes the fee check at any
 -- rate up to 100%, whatever the fee error margin.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma feeSufficient_of_amount_le_fee {c : config} {extAmt : ℤ} {f : ℕ}
     (hw : c.withdrawalFeeRate ≤ 10000) (hneg : extAmt < 0) (hf : extAmt.natAbs ≤ f) :
     feeSufficient c extAmt f := by
@@ -2087,7 +2386,7 @@ theorem admins_cannot_lock_withdrawals
         inputs.R ∈ Set.range r.final.state.tree.history →
         treeHasRoom r.final.state.tree →
         balancesFit inputs r.final →
-        CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit witness k := by
+        CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit inputs witness k := by
   have hw : r.final.state.config.withdrawalFeeRate ≤ 10000 :=
     (Run.adminChanges_reachable params r _ le_rfl).keeps.2.2.2.2 params.withdrawalFeeRate_init
   have hfee : feeSufficient r.final.state.config (-((value / 2 : ℕ) : ℤ)) (value - value / 2) :=
@@ -2107,13 +2406,15 @@ theorem balance_changes_exact
     (oldWorld newWorld : World) (inputs : TxInputs) (h : transact inputs oldWorld newWorld)
     (k : Pubkey) :
     (newWorld.balances k : ℤ)
-      = oldWorld.balances k + balanceDelta inputs oldWorld.state.pool oldWorld.nullifierRent k := by
+      = oldWorld.balances k + balanceDelta inputs oldWorld k := by
   obtain ⟨hpre, hagree⟩ := h
   rw [hagree.balances]
   exact transactEffects_balances inputs oldWorld hpre.signerSolvency hpre.poolSolvency
-    hpre.poolSeparate k
+    hpre.poolNotRecipient hpre.signerNotPoolNotNullifiers hpre.nullifierAccountsNew k
 
 -- HELPER: bounds on what `balanceDelta` charges an account as the depositor.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma deposit_term_bounds (inputs : TxInputs) (k : Pubkey) :
     0 ≤ (if k = inputs.s ∧ inputs.extAmt > 0 then inputs.extAmt else 0) ∧
       (if k = inputs.s ∧ inputs.extAmt > 0 then inputs.extAmt else 0) ≤ max inputs.extAmt 0 := by
@@ -2122,6 +2423,8 @@ lemma deposit_term_bounds (inputs : TxInputs) (k : Pubkey) :
   · exact ⟨le_rfl, le_max_right _ _⟩
 
 -- HELPER: what `balanceDelta` pays an account as the recipient or fee recipient is never negative.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma payee_terms_nonneg (inputs : TxInputs) (k : Pubkey) :
     0 ≤ (if k = inputs.A ∧ inputs.extAmt < 0 then (inputs.extAmt.natAbs : ℤ) else 0) ∧
       0 ≤ (if k = inputs.t then (inputs.f : ℤ) else 0) := by
@@ -2140,11 +2443,21 @@ theorem only_signers_pay
   have hlost' : (newWorld.balances k : ℤ) < oldWorld.balances k := by exact_mod_cast hlost
   obtain ⟨hA, hT⟩ := payee_terms_nonneg inputs k
   obtain ⟨hD0, hD⟩ := deposit_term_bounds inputs k
+  -- each top-up is at most the rent, and what a nullifier account receives is never negative
+  have hT0 : (oldWorld.nullifierTopUp inputs 0 : ℤ) ≤ oldWorld.nullifierRent := by
+    exact_mod_cast Nat.sub_le _ _
+  have hT1 : (oldWorld.nullifierTopUp inputs 1 : ℤ) ≤ oldWorld.nullifierRent := by
+    exact_mod_cast Nat.sub_le _ _
+  have hN0 : 0 ≤ (if k = oldWorld.state.newNullifierAccount inputs 0
+      then (oldWorld.nullifierTopUp inputs 0 : ℤ) else 0) := by split_ifs <;> omega
+  have hN1 : 0 ≤ (if k = oldWorld.state.newNullifierAccount inputs 1
+      then (oldWorld.nullifierTopUp inputs 1 : ℤ) else 0) := by split_ifs <;> omega
   unfold balanceDelta at hd
   rw [if_neg hk] at hd
   by_cases hs : k = inputs.s
   · refine ⟨hs ▸ hsigned, ?_⟩
     rw [if_pos hs] at hd
+    have : (0 : ℤ) ≤ oldWorld.nullifierTopUp inputs 0 := by positivity
     linarith
   · exfalso
     have hdep : (if k = inputs.s ∧ inputs.extAmt > 0 then inputs.extAmt else 0) = 0 :=
@@ -2159,9 +2472,15 @@ theorem exact_payouts
     (∀ k, k ≠ oldWorld.state.pool →
       (newWorld.balances k : ℤ) = oldWorld.balances k
         + ((if k = inputs.A ∧ inputs.extAmt < 0 then (inputs.extAmt.natAbs : ℤ) else 0)
-          + (if k = inputs.t then (inputs.f : ℤ) else 0))
+          + (if k = inputs.t then (inputs.f : ℤ) else 0)
+          + (if k = oldWorld.state.newNullifierAccount inputs 0
+              then (oldWorld.nullifierTopUp inputs 0 : ℤ) else 0)
+          + (if k = oldWorld.state.newNullifierAccount inputs 1
+              then (oldWorld.nullifierTopUp inputs 1 : ℤ) else 0))
         - ((if k = inputs.s ∧ inputs.extAmt > 0 then inputs.extAmt else 0)
-          + (if k = inputs.s then 2 * (oldWorld.nullifierRent : ℤ) else 0))) := by
+          + (if k = inputs.s
+              then (oldWorld.nullifierTopUp inputs 0 + oldWorld.nullifierTopUp inputs 1 : ℤ)
+              else 0))) := by
   refine ⟨sol_balance_correctness_step oldWorld newWorld inputs h, fun k hk => ?_⟩
   have hd := balance_changes_exact oldWorld newWorld inputs h k
   unfold balanceDelta at hd
@@ -2172,6 +2491,8 @@ theorem exact_payouts
 
 -- LEMMA (used by G5): every change in the list is signed by the shared authority, and the
 -- authorities stay.
+omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
+  [Deployment] in
 lemma ReachableByAdminChanges.signed {chs : List AdminChange} {c c' : config} {i : Pubkey}
     (h : ReachableByAdminChanges chs c c') (ha : c.authority = i) (hl : c.limitAuthority = i) :
     c'.authority = i ∧ c'.limitAuthority = i ∧ ∀ ch ∈ chs, i ∈ ch.signers := by
@@ -2192,7 +2513,7 @@ lemma ReachableByAdminChanges.signed {chs : List AdminChange} {c c' : config} {i
       refine ⟨a2, l2, fun x hx => ?_⟩
       rcases List.mem_append.mp hx with hx | hx
       · exact hs x hx
-      · simp only [List.mem_singleton] at hx; subst hx; rw [← l2]; exact hc
+      · simp only [List.mem_singleton] at hx; subst hx; rw [← l2]; exact hc.1
 
 -- PROOF of G5a. Statement and explanation: `Spec/Statements.lean`.
 theorem only_authorities_change_config
@@ -2222,4 +2543,4 @@ theorem admin_powers_limited
     hm params.feeErrorMargin_init, hd params.depositFeeRate_init,
     hw params.withdrawalFeeRate_init⟩
 
-end LeanSpec
+end Spec

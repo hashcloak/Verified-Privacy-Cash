@@ -17,8 +17,8 @@ T0 Deployment.
    - The circom circuit enforces exactly `RelationS`.
    - Nobody can replace the program.
    - The pool started from `initWorld`.
-   - The Solana runtime is as modelled: transactions are atomic, instructions conserve
-     lamports, and the per-slot nullifier accounts form one nullifier set.
+   - The Solana runtime is as modelled: transactions are atomic and instructions conserve
+     lamports.
    - Every G1 and G2 point has a byte encoding the program decodes.
 T1 Groth16. For the deployed key:
    - The trusted setup was honest: nobody knows its trapdoor.
@@ -26,8 +26,11 @@ T1 Groth16. For the deployed key:
      owner has the proof G3a takes as given (`validProof`).
    - Extraction; proofs show knowledge: whoever makes a proof that verifies knows a witness
      for it.
-T2 Hashes. Nobody can find a collision of `H1`–`H4`, an `H2` or `H4` preimage of `0`, or
-   two byte strings whose `sha256` digests are equal mod `p` (`Sha256Collision`).
+T2 Hashes. Nobody can find a collision of `H1`–`H4`, an `H2` or `H4` preimage of `0`,
+   two byte strings whose `sha256` digests are equal mod `p` (`Sha256Collision`), or two
+   different (input slot, nullifier bytes) whose nullifier accounts have the same address, or
+   one at the pool's address (`NullifierAddressCollision`; program-derived addresses are
+   SHA-256 hashes).
 T3 Keys. Secret keys are uniform and kept secret, and `H1 sk` together with the nullifiers
    (through `signature = H3 sk c idx`) reveal nothing usable about `sk`.
 
@@ -111,7 +114,8 @@ fail is infeasible too. The values must come from the history: "some two inputs 
 same hash" is always true (a hash compresses) and would make the theorem say nothing.
 
 The breaks are `H1Collision`, `H2Collision` (via `PathCollision`), `H2ZeroPreimage`,
-`H3Collision`, `H4Collision`, `H4ZeroPreimage` and `Sha256Collision`. G1a–G1d, G2a, G2b,
+`H3Collision`, `H4Collision`, `H4ZeroPreimage`, `Sha256Collision` and
+`NullifierAddressCollision`. G1a–G1d, G2a, G2b,
 G3a, G3b end in one; their titles mean "..., unless a hash break occurs". G4a, G4b, G5a and G5b
 need none: they hold outright.
 
@@ -126,7 +130,8 @@ was initialized:
 - `txs[j]`: the `j`-th transaction the program accepted (`transact`).
 - `updatedValues j`: the balances and config just before transaction `j`, after what happened
   outside `transact` since the previous one, limited to what Solana and the program allow
-  (`UpdatedValuesBetweenTransacts.Allowed`): SOL sent to any account, other accounts spending,
+  (`UpdatedValuesBetweenTransacts.Allowed`): SOL sent to any account, accounts other than the
+  program's (the pool, the nullifier accounts) spending,
   config changes signed by the right authority, each recorded with its signers.
 - `ws j`: the world (pool state, balances, config) before `updatedValues j`.
 Every world the pool can reach is the end of some history (`ReachableWorld.exists_run`),
@@ -172,15 +177,15 @@ every theorem is tagged with why it is fair to assume:
   - **A spend must use a recent root.** The tree keeps its last 100 roots, and each
     transaction adds two (one per output note), so a root expires after about 50
     transactions. G3a only covers spends whose root has not expired; an owner whose
-    proof is built on an expired root must rebuild it against a newer one (finding F7).
+    proof is built on an expired root must rebuild it against a newer one (by design).
 
 -/
 
-namespace LeanSpec.Goals
-open LeanSpec PoseidonHashes Sha
+namespace Spec.Goals
+open Spec PoseidonHashes Sha
 
 variable [PoseidonHashes] [Sha] [Groups]
-variable [AddCommGroup G1] [Module F G1] [AddCommGroup G2] [Module F G2] [CommGroup GT]
+variable [AddCommGroup G1] [Module F G1] [CommGroup GT]
 variable [Pairing] [Deployment]
 
 /-! ## G1. Balance -/
@@ -223,7 +228,7 @@ theorem spends_are_genuine
     (r : Run (initWorld params))                           -- [attacker] any history
     (wit : ℕ → Witness) (hwit : r.WitnessesFor wit) :      -- [assumption T1] the witnesses of its proofs
     SpendsAreGenuine r wit :=
-  fun j hj i hne => (LeanSpec.spends_are_genuine params r wit hwit j hj i hne).imp
+  fun j hj i hne => (Spec.spends_are_genuine params r wit hwit j hj i hne).imp
     (fun h => GenuineInput.of_eq h) id
 
 /-! ### G1b. No note is spent twice
@@ -259,7 +264,7 @@ theorem no_double_spend
     (wit : ℕ → Witness) (hwit : r.WitnessesFor wit) :      -- [assumption T1] the witnesses of its proofs
     NoDoubleSpend r wit :=
   fun j hj j' hj' i i' ⟨hdiff, hne, hne', hsame⟩ =>
-    LeanSpec.no_double_spend params r wit hwit j j' hj hj' i i' hne hne' hdiff hsame
+    Spec.no_double_spend params r wit hwit j j' hj hj' i i' hne hne' hdiff hsame
 
 /-! ### G1c. No inflation: the pool's SOL exactly backs the unspent notes
 
@@ -308,7 +313,7 @@ theorem balance
     (r : Run (initWorld params))                           -- [attacker] any history
     (wit : ℕ → Witness) (hwit : r.WitnessesFor wit) :      -- [assumption T1] the witnesses of its proofs
     PoolBacksNotes params r wit :=
-  LeanSpec.balance params r wit hwit
+  Spec.balance params r wit hwit
 
 /-! ### G1d. Only the owner's secret key can spend a note
 
@@ -341,7 +346,7 @@ theorem honest_note_spent_only_with_owner_key
     (wit : ℕ → Witness) (hwit : r.WitnessesFor wit) :      -- [assumption T1] the witnesses of its proofs
     OnlyOwnerSpends r wit :=
   fun j hj i skOwner ⟨hne, hOwner⟩ =>
-    LeanSpec.honest_note_spent_only_with_owner_key params r wit hwit j hj i hne skOwner hOwner
+    Spec.honest_note_spent_only_with_owner_key params r wit hwit j hj i hne skOwner hOwner
 
 /-! ## G2. Non-malleability -/
 
@@ -401,7 +406,7 @@ theorem same_public_inputs_same_external_data
     (h' : transact T' oldWorld' newWorld') :               -- [premise] if the program accepted it
     -- Then, the same payout must happen (the only thing to change is the signer)
     SamePayout T T' :=
-  LeanSpec.same_public_inputs_same_external_data T T' oldWorld' newWorld' hT h' hSame
+  Spec.same_public_inputs_same_external_data T T' oldWorld' newWorld' hT h' hSame
 
 /-! ### G2b. Revealing a note's nullifier requires the owner's key
 
@@ -430,7 +435,7 @@ theorem shared_nullifier_requires_owner_key
     -- Or a break has happened
     ∨ NullifierCollision w i w' i'
     ∨ H1Collision (w.inSk i) (w'.inSk i') :=
-  (LeanSpec.shared_nullifier_requires_owner_key x x' w w' hRel hRel' i i' hShared).imp_right
+  (Spec.shared_nullifier_requires_owner_key x x' w w' hRel hRel' i i' hShared).imp_right
     or_assoc.mpr
 
 /-! ## G3. Liveness -/
@@ -456,7 +461,10 @@ Then either:
 - **nullifier used first** (`NullifierTakenByCollision`): an earlier spend revealed the owner's
   nullifier from different arguments, i.e. an `H3` collision;
 - **root is `0`** (`H2ZeroPreimage`): the tree's two top subtrees hash to `0`, i.e. an
-  `H2` preimage of `0`.
+  `H2` preimage of `0`;
+- **nullifier address taken** (`NullifierAddressCollision`): an address of the spend's
+  nullifier accounts is the address of another account (its other new nullifier account,
+  the pool, or another nullifier's account), i.e. a SHA-256 collision.
 
 Why the two hypotheses suffice: each check of `transact`, the fields of `HonestSpend` (`H`) and
 `LimitsNotHit` (`L`) that ensure it, and the break that occurs if they don't ("or else").
@@ -468,18 +476,21 @@ Why the two hypotheses suffice: each check of `transact`, the fields of `HonestS
 | `minimumFee` | `L.fee` |
 | `pubAmtConsistency` | `H.wellFormed.publicAmount` |
 | `validZKP` | `H.wellFormed.validProof` |
-| `newNullifiers` | `H.circuit`, `H.inputNotUsedBefore`, or else `NullifierTakenByCollision` |
+| `newNullifiers` | `H.circuit`, `H.inputNotUsedBefore`, `H.wellFormed.encodings`, or else `NullifierTakenByCollision` or `NullifierAddressCollision` |
 | `distinctNullifiers` | `H.circuit` |
+| `nullifierAccountsNew` | or else `NullifierAddressCollision` |
 | `depositLimit` | `L.depositLimit` |
 | `poolSolvency` | `H.genuine`, `H.notDoubleSpend`, `H.inputNotUsedBefore`, `H.root`, `H.circuit`, `H.wellFormed`, or else `BreakInSomeSpend` |
 | `signerSolvency` | `H.signerCanPay` |
 | `signerSignature` | `H.wellFormed.signed` |
+| `signerNotPoolNotNullifiers` | `H.signerNotPoolNotNullifiers` |
 | `treeNotFull` | `L.treeRoom` |
 | `amountRange` | `H.wellFormed.amountRange` |
 | `encOutLength` | `H.wellFormed.encOutLength` |
-| `poolSeparate` | `H.wellFormed.poolSeparate` |
+| `poolNotRecipient` | `H.wellFormed.poolNotRecipient` |
 | `canonicalInputs` | `H.wellFormed.encodings` |
-| `balancesFit` | `L.balancesFit` | -/
+| `balancesFit` | `L.balancesFit` |
+| `solMint` | `H.wellFormed.solMint` | -/
 
 /-- **G3a.** An honest owner's spend is accepted, or an attacker-side hash break occurs. -/
 theorem honest_spend_is_accepted
@@ -490,8 +501,8 @@ theorem honest_spend_is_accepted
                                                            --   secrets, the tree state it uses
     (hHonest : HonestSpend r wit inputs witness k)         -- [owner]: everything the owner controls
     (hLimits : LimitsNotHit r.final inputs) :              -- [limit]: what can block it
-    CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit witness k :=
-  LeanSpec.honest_spend_is_accepted params r wit hwit inputs witness k hHonest hLimits
+    CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit inputs witness k :=
+  Spec.honest_spend_is_accepted params r wit hwit inputs witness k hHonest hLimits
 
 /-! ### G3b. Admin config changes can't lock withdrawals
 
@@ -540,7 +551,7 @@ def WayIsAccepted {w0 : World} (r : Run w0) (wit : ℕ → Witness) (spentAmt pa
     (_hRoot : inputs.R ∈ Set.range r.final.state.tree.history) -- [limit] the root is still in the history
     (_hTree : treeHasRoom r.final.state.tree)              -- [limit] the tree is not full
     (_hFit : balancesFit inputs r.final),                  -- [limit] no credited balance overflows
-    CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit witness k
+    CanBeAccepted inputs r.final ∨ SpendBlockedByBreak r wit inputs witness k
 
 /-- **G3b.** After any run, with any admin changes, a way to withdraw notes worth `spentAmt`
     lamports exists, at least half of `spentAmt` (rounded down) reaches the recipient, and an
@@ -557,7 +568,7 @@ theorem admins_cannot_lock_withdrawals
       ∧ spentAmt / 2 ≤ payout
       ∧ WayIsAccepted r wit spentAmt payout fee :=
   let ⟨payout, fee, h0, hsum, hfee, hhalf, hacc⟩ :=
-    LeanSpec.admins_cannot_lock_withdrawals params r wit hwit spentAmt hSpentAmt
+    Spec.admins_cannot_lock_withdrawals params r wit hwit spentAmt hSpentAmt
   ⟨payout, fee, ⟨h0, hsum, hfee⟩, hhalf,
     fun inputs witness k hH _ hA hF hW hR hB => hacc inputs witness k hH hA hF hW hR hB⟩
 
@@ -587,7 +598,7 @@ theorem only_signers_pay
                                                            --   pool before and after it
     (h : transact inputs oldWorld newWorld) :              -- [premise] the program accepted it
     OnlySignersPay inputs oldWorld newWorld :=
-  fun k hk hlost => LeanSpec.only_signers_pay oldWorld newWorld inputs h k hk hlost
+  fun k hk hlost => Spec.only_signers_pay oldWorld newWorld inputs h k hk hlost
 
 /-! ### G4b. Every account receives and pays exactly what it should
 
@@ -597,21 +608,27 @@ by exactly what it should receive minus what it should pay.
 Guards against: underpaying or overpaying the recipient or the fee recipient, charging the
 signer the wrong amount, paying or charging any other account, and SOL created or lost.-/
 
-/-- `shouldReceive inputs k`: what the transaction should pay account `k`: `|extAmt|` if `k` is
-    the recipient of a withdrawal, plus the fee `f` if `k` is the fee recipient. -/
-def shouldReceive (inputs : TxInputs) (k : Pubkey) : ℤ :=
+/-- `shouldReceive inputs old k`: what the transaction should pay account `k`: `|extAmt|` if `k`
+    is the recipient of a withdrawal, plus the fee `f` if `k` is the fee recipient, plus its
+    top-up if `k` is the address of one of the two new nullifier accounts. `old`: the world
+    before the transaction. -/
+def shouldReceive (inputs : TxInputs) (old : World) (k : Pubkey) : ℤ :=
   -- withdrawal: the recipient `A` receives `|extAmt|`
   (if k = inputs.A ∧ inputs.extAmt < 0 then (inputs.extAmt.natAbs : ℤ) else 0)
   -- the fee recipient `t` receives the fee `f`
   + (if k = inputs.t then (inputs.f : ℤ) else 0)
+  -- each new nullifier account receives what it is missing to hold the rent
+  + (if k = old.state.newNullifierAccount inputs 0 then (old.nullifierTopUp inputs 0 : ℤ) else 0)
+  + (if k = old.state.newNullifierAccount inputs 1 then (old.nullifierTopUp inputs 1 : ℤ) else 0)
 
-/-- `shouldPay inputs rent k`: what account `k` should pay: the deposit `extAmt` if `k` is the
-    signer of a deposit, plus `rent` for each of the two nullifier accounts if `k` is the signer. -/
-def shouldPay (inputs : TxInputs) (rent : ℕ) (k : Pubkey) : ℤ :=
+/-- `shouldPay inputs old k`: what account `k` should pay: the deposit `extAmt` if `k` is the
+    signer of a deposit, plus the top-ups of the two new nullifier accounts if `k` is the signer.
+    `old`: the world before the transaction. -/
+def shouldPay (inputs : TxInputs) (old : World) (k : Pubkey) : ℤ :=
   -- deposit: the signer `s` pays `extAmt`
   (if k = inputs.s ∧ inputs.extAmt > 0 then inputs.extAmt else 0)
-  -- the signer `s` pays rent for the two nullifier accounts
-  + (if k = inputs.s then 2 * (rent : ℤ) else 0)
+  -- the signer `s` pays the rent the two new nullifier accounts are missing
+  + (if k = inputs.s then (old.nullifierTopUp inputs 0 + old.nullifierTopUp inputs 1 : ℤ) else 0)
 
 /-- The property G4b proves: `ExactPayouts inputs old new`: in the transaction from `old` to
     `new`, every account changes by exactly what it should receive minus what it should pay. -/
@@ -621,7 +638,7 @@ structure ExactPayouts (inputs : TxInputs) (old new : World) : Prop where
   /-- Every other account is credited what it should receive and debited what it should pay. -/
   others : ∀ k, k ≠ old.state.pool →
     (new.balances k : ℤ) =
-      old.balances k + shouldReceive inputs k - shouldPay inputs old.nullifierRent k
+      old.balances k + shouldReceive inputs old k - shouldPay inputs old k
 
 /-- **G4b.** `ExactPayouts` holds for every accepted transaction. -/
 theorem exact_payouts
@@ -629,7 +646,7 @@ theorem exact_payouts
                                                            --   pool before and after it
     (h : transact inputs oldWorld newWorld) :              -- [premise] the program accepted it
     ExactPayouts inputs oldWorld newWorld :=
-  have hp := LeanSpec.exact_payouts oldWorld newWorld inputs h
+  have hp := Spec.exact_payouts oldWorld newWorld inputs h
   ⟨hp.1, hp.2⟩
 
 /-! ## G5. Admin control
@@ -658,7 +675,7 @@ theorem only_authorities_change_config
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params)) :                         -- [attacker] any history
     OnlyAuthoritiesChangeConfig params r :=
-  LeanSpec.only_authorities_change_config params r
+  Spec.only_authorities_change_config params r
 
 /-! ### G5b. Admins change only the fees and the deposit limit, within bounds
 
@@ -684,6 +701,6 @@ theorem admin_powers_limited
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params)) :                         -- [attacker] any history
     AdminPowersLimited params r :=
-  LeanSpec.admin_powers_limited params r
+  Spec.admin_powers_limited params r
 
-end LeanSpec.Goals
+end Spec.Goals
