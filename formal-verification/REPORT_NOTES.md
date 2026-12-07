@@ -166,7 +166,7 @@ can produce such a proof, `FINDINGS.md`).
   program account. Those are PDAs and cannot sign. Covering more spec runs only makes completeness
   say more, so the spec has no rule against it.
 - *G3 for the code follows* (`honestSpendIsAccepted_code`, `adminsCannotLockWithdrawals_code`): an
-  honest `transact` instruction, as the owner submits it (`ReachesProgram`), is accepted by `step`,
+  honest `transact` instruction that meets completeness's hypotheses is accepted by `step`,
   or a hash break occurs. Not covered: internal transfers (L1) and a change since the spec run's
   last spec transaction. "Accepted" means by the Code Model, which leaves out some of Solana's
   rejections (`core-model/README.md`).

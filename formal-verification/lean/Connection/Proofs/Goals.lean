@@ -178,15 +178,14 @@ section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
   [CommGroup GT] [Spec.PoseidonHashes] [Spec.Sha]
 variable {d : Deployment} {rent : Nat → U64} {s : State}
-  (reachable : Reachable d s) (hpid : d.programId ≠ systemProgram)
+  (hpid : d.programId ≠ systemProgram)
   (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
-  (hashes : HashesAgree d) (crypto : CryptoSucceeds d.crypto C) (runtime : RuntimeFacts rent)
-include reachable hpid C laws hashes crypto runtime
+  (hashes : HashesAgree d)
+include hpid C laws hashes
 
 theorem honest_spend_is_accepted_pf
-    (pdas : PdasOnlyByProgram d s) (initialized : Initialized d s)
     {tx : TransactTx} {sysvarRent : Option (Nat → U64)}
-    (reach : ReachesProgram d s tx.accounts tx.args.proof) (sameRent : SameRent rent sysvarRent)
+    (hyps : TransactCompleteHypotheses d rent C tx sysvarRent s)
     (notL1 : tx.args.extAmount.val ≠ 0) (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) :
     withSyscallSpec C in
     ∀ (inputs : Spec.TxInputs), toInputs? tx = some inputs →
@@ -205,12 +204,12 @@ theorem honest_spend_is_accepted_pf
     by_cases hc : AddressCollision d {tx.args.proof}
     · exact Or.inr (Or.inr hc)
     exact ((Spec.Goals.honest_spend_is_accepted params r wit hwit _ witness k hH hL).imp_left
-      fun hacc => transact_complete_pf reachable hpid C laws hashes crypto runtime pdas
-        (transactDistinct_of_noCollision (Set.mem_singleton _) hc) sameRent reach.accounts
-        reach.signerPlain initialized notL1 notA0 (by rw [hfinal]; exact hacc.1)).imp_right Or.inl
+      fun hacc => transact_complete_pf hyps.reachable hpid C laws hashes hyps.crypto hyps.runtime
+        hyps.pdas (transactDistinct_of_noCollision (Set.mem_singleton _) hc) hyps.sameRent
+        hyps.accounts hyps.signerPlain hyps.initialized notL1 notA0
+        (by rw [hfinal]; exact hacc.1)).imp_right Or.inl
 
-theorem admins_cannot_lock_withdrawals_pf
-    (pdas : PdasOnlyByProgram d s) (initialized : Initialized d s) :
+theorem admins_cannot_lock_withdrawals_pf :
     withSyscallSpec C in
     ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (spentAmt : ℕ),
@@ -221,8 +220,7 @@ theorem admins_cannot_lock_withdrawals_pf
         Spec.Goals.WithdrawalWay r.final.state.config spentAmt payout feeAmount
         ∧ spentAmt / 2 ≤ payout
         ∧ ∀ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
-          ReachesProgram d s tx.accounts tx.args.proof →
-          SameRent rent sysvarRent →
+          TransactCompleteHypotheses d rent C tx sysvarRent s →
           tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 →
           ∀ inputs, toInputs? tx = some inputs →
           Spec.HonestSpend r wit inputs witness k →
@@ -238,14 +236,14 @@ theorem admins_cannot_lock_withdrawals_pf
     have hfinal : toWorld d rent s = r.final := (toWorld?_eq_some hfinal).symm
     let ⟨payout, feeAmount, hway, hhalf, haccept⟩ :=
       Spec.Goals.admins_cannot_lock_withdrawals params r wit hwit spentAmt hSpentAmt
-    ⟨payout, feeAmount, hway, hhalf, fun tx _ witness k reach sameRent notA0 inputs hin hH hV hA hF hW hR hB => by
+    ⟨payout, feeAmount, hway, hhalf, fun tx _ witness k hyps notA0 inputs hin hH hV hA hF hW hR hB => by
       obtain rfl := toInputs?_eq_some hin
       by_cases hc : AddressCollision d {tx.args.proof}
       · exact Or.inr (Or.inr hc)
       exact ((haccept _ witness k hH hV hA hF hW hR hB).imp_left
-        fun hacc => transact_complete_pf reachable hpid C laws hashes crypto runtime pdas
-          (transactDistinct_of_noCollision (Set.mem_singleton _) hc) sameRent reach.accounts
-          reach.signerPlain initialized
+        fun hacc => transact_complete_pf hyps.reachable hpid C laws hashes hyps.crypto
+          hyps.runtime hyps.pdas (transactDistinct_of_noCollision (Set.mem_singleton _) hc)
+          hyps.sameRent hyps.accounts hyps.signerPlain hyps.initialized
           (fun h0 => by
             have h1 := hway.1
             have h2 : (tx.args.extAmount.val : ℤ) = -(payout : ℤ) := hA

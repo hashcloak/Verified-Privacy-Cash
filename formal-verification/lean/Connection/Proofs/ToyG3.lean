@@ -91,7 +91,8 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
       ∧ ∀ payout feeAmount : ℕ, Spec.Goals.WithdrawalWay r.final.state.config 2 payout feeAmount →
         ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
           let inputs := toInputs tx
-          ReachesProgram deployment s tx.accounts tx.args.proof ∧ SameRent rent sysvarRent
+          (AccountsListed deployment tx.accounts tx.args.proof ∧ SignerIsPlain s tx.accounts)
+          ∧ SameRent rent sysvarRent
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend r wit inputs witness k
           ∧ Spec.LimitsNotHit r.final inputs
@@ -185,7 +186,7 @@ theorem toy_G3_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
       ⟨depAssumptions.pdasDoNotSign, spendDistinctNullifiers⟩ spendAddressesDiffer outside).1
   have hpre : Spec.transactPreconditions (toInputs ⟨⟨txEnv.signers⟩, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩) r.final := by
     rw [← hfinal]; exact hpre0
-  have reach : ReachesProgram deployment s₂' spendA spendProof :=
+  have reach : AccountsListed deployment spendA spendProof ∧ SignerIsPlain s₂' spendA :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hsysS⟩
   refine ⟨⟨txEnv.toTxContext, spendA, ⟨spendProof, ext, fee, emptySlice, emptySlice⟩⟩, txEnv.minimumBalance,
     spendWit, 2,

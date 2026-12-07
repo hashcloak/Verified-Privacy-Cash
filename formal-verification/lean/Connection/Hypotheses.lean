@@ -11,11 +11,10 @@ places:
 - linking the two: this file.
 
 First the links every theorem needs, then the premises only completeness needs, then each
-connection theorem's hypotheses bundled into one structure (for the example code runs).
+connection theorem's own hypotheses, bundled into the one structure it takes.
 
 No code/spec difference and no Solana detail is excluded from `transact_sound` or
-`run_sound`. G3a for the code excludes L1 and A0 by name, G3b excludes A0
-(`Findings.lean`).
+`run_sound`. Completeness excludes L1 and A0 by name (`Findings.lean`).
 
 Relied on, though not a hypothesis: core-model's `EnvStep` lets no outside action change the
 owner or data of a program account, and the program closes none. Double-spend protection rests
@@ -58,7 +57,7 @@ def SameRentInRun (rent : Nat → U64) (steps : List RunStep) : Prop :=
   ∀ step ∈ steps, ∀ txEnv ix emitted, step.event = .program txEnv ix emitted →
     SameRent rent txEnv.minimumBalance
 
-/-! ## For completeness, and G3a and G3b for the code: the `transact` instruction as submitted
+/-! ## For completeness: the `transact` instruction as submitted
 
 These describe only the `transact` instruction as submitted.
 That Anchor's account checks then pass is proved, not assumed. -/
@@ -98,17 +97,6 @@ structure AccountsListed (d : CodeModel.Deployment) (a : CodeModel.TransactAccou
 def SignerIsPlain (s : CodeModel.State) (a : CodeModel.TransactAccounts) : Prop :=
   -- plain: owned by the System Program (only the owner may debit) and holding no data
   (s a.signer).owner = CodeModel.systemProgram ∧ (s a.signer).data.isEmpty
-
-/-- `ReachesProgram d s a proof`: what G3a and G3b for the code take about the `transact`
-    instruction as the honest owner submits it. With these, `SameRent` and the spec's preconditions,
-    Anchor's account checks pass (proved in `transact_complete_except_L1_A0`, which takes the same
-    conditions). -/
-structure ReachesProgram (d : CodeModel.Deployment) (s : CodeModel.State)
-    (a : CodeModel.TransactAccounts) (proof : CodeModel.Proof) : Prop where
-  /-- The `transact` instruction lists the right accounts. -/
-  accounts : AccountsListed d a proof
-  /-- The signer is a plain system account. -/
-  signerPlain : SignerIsPlain s a
 
 /-! ## Every hypothesis of a connection theorem, bundled
 
@@ -188,29 +176,6 @@ structure RunCompleteHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
   runtime : RuntimeFacts rent
   /-- [premise] `params` are this deployment's, mapped (`toDeploymentData`). -/
   deployment : params.deploymentData = toDeploymentData d rent
-
-/-- `LivenessCodeHypotheses d rent C s`: the hypotheses that G3a and G3b for the code
-    (`CodeModelStatements.lean`) take about the deployment and the chain state `s`. Those about
-    the `transact` instruction are named in their statements. -/
-structure LivenessCodeHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
-    (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (s : CodeModel.State) : Prop
-    where
-  /-- The program is not the System Program. -/
-  notSystem : ProgramNotSystem d
-  /-- The pairing laws hold. -/
-  laws : PairingLaws C.e
-  /-- The hashes are the spec's. -/
-  hashes : HashesAgree d
-  /-- The hash and the syscalls return values. -/
-  crypto : CryptoSucceeds d.crypto C
-  /-- `usize` is 64 bits, and every rent amount is positive. -/
-  runtime : RuntimeFacts rent
-  /-- Only the program creates accounts at its addresses. -/
-  pdas : PdasOnlyByProgram d s
-  /-- A code run from genesis reached `s`. -/
-  reachable : CodeModel.Reachable d s
-  /-- The program is initialized. -/
-  initialized : Initialized d s
 
 end
 

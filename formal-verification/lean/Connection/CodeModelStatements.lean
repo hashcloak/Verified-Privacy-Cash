@@ -191,9 +191,9 @@ end
 
 /-! ### G3. Liveness: G3a and G3b
 
-From the spec's G3a and G3b and completeness (`transact_complete_except_L1_A0`), so for the
-whole `step`. `ReachesProgram`: what they take about the `transact` instruction as the owner
-submits it.
+The spec's G3a and G3b, proved through completeness (`transact_complete_except_L1_A0`), so for
+the whole `step`. They add only completeness's hypotheses: the shared ones, and
+`TransactCompleteHypotheses` for the `transact` instruction.
 - **No gap:** nothing changed since the spec run's last spec transaction
   (`toWorld? … = some specRun.final`); a transfer or admin change in that gap is not covered.
 - **"Accepted"** means by core-model's `step`, which leaves out some of Solana's rejections
@@ -206,25 +206,19 @@ section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
   [CommGroup GT] [Spec.PoseidonHashes] [Spec.Sha]
 variable {d : CodeModel.Deployment} {rent : Nat → U64} {s : CodeModel.State}
-  (notSystem : ProgramNotSystem d)                             -- [assumption] see the definition
+  (notSystem : ProgramNotSystem d)                         -- [assumption] see the definition
   (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT)
                                                            -- [assumption] the syscall contracts
   (laws : PairingLaws C.e)                                 -- [assumption] the pairing laws
   (hashes : HashesAgree d)                                 -- [assumption] the hashes are the spec's
-  (crypto : CryptoSucceeds d.crypto C)                     -- [assumption] the hash and syscalls return values
-  (runtime : RuntimeFacts rent)                            -- [assumption] 64-bit `usize`, positive rent
-  (pdas : PdasOnlyByProgram d s)                           -- [assumption] only the program creates
-                                                           --   accounts at its addresses
-  (reachable : CodeModel.Reachable d s)                    -- [premise] a code run from genesis reached `s`
-  (initialized : Initialized d s)                          -- [premise] the program is initialized
-include notSystem C laws hashes crypto runtime pdas reachable initialized
+include notSystem C laws hashes
 
 /-- **G3a for the code.** An honest spend with no limit hit is accepted by `step`, or a hash break
     occurs. Excluded, as the code rejects them: L1 and A0 (`Findings.lean`). -/
 theorem honestSpendIsAccepted_code
     {tx : TransactTx} {sysvarRent : Option (Nat → U64)}
-    (reach : ReachesProgram d s tx.accounts tx.args.proof) -- [owner] the instruction as submitted
-    (sameRent : SameRent rent sysvarRent)                  -- [assumption] same rent as the spec
+    (hyps : TransactCompleteHypotheses d rent C tx sysvarRent s)
+                                                           -- the hypotheses of `transact_complete_except_L1_A0`
     (notL1 : tx.args.extAmount.val ≠ 0)                    -- [finding L1] excluded
     (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) : -- [finding A0] excluded
     withSyscallSpec C in
@@ -239,8 +233,7 @@ theorem honestSpendIsAccepted_code
       Accepts d s (tx.env sysvarRent) tx.instruction
         ∨ Spec.SpendBlockedByBreak specRun wit inputs witness k
         ∨ AddressCollision d {tx.args.proof} :=
-  honest_spend_is_accepted_pf reachable notSystem C laws hashes crypto runtime pdas initialized
-    reach sameRent notL1 notA0
+  honest_spend_is_accepted_pf notSystem C laws hashes hyps notL1 notA0
 
 /-- **G3b for the code.** A way to withdraw notes worth `spentAmt` lamports exists, at least half
     reaches the recipient, and an honest `transact` instruction using that way is accepted by
@@ -259,8 +252,8 @@ theorem adminsCannotLockWithdrawals_code :
         ∧ spentAmt / 2 ≤ payout
         -- an honest `transact` instruction using that way:
         ∧ ∀ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
-          ReachesProgram d s tx.accounts tx.args.proof →   -- [owner] the instruction as submitted
-          SameRent rent sysvarRent →                       -- [assumption] same rent as the spec
+          TransactCompleteHypotheses d rent C tx sysvarRent s → -- the hypotheses of
+                                                           --   `transact_complete_except_L1_A0`
           tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 → -- [finding A0] excluded
           ∀ inputs, toInputs? tx = some inputs →           -- [premise] `tx`, mapped
           Spec.HonestSpend specRun wit inputs witness k →  -- [owner] everything the owner controls
@@ -273,8 +266,7 @@ theorem adminsCannotLockWithdrawals_code :
           Accepts d s (tx.env sysvarRent) tx.instruction
             ∨ Spec.SpendBlockedByBreak specRun wit inputs witness k
             ∨ AddressCollision d {tx.args.proof} :=
-  admins_cannot_lock_withdrawals_pf reachable notSystem C laws hashes crypto runtime pdas
-    initialized
+  admins_cannot_lock_withdrawals_pf notSystem C laws hashes
 
 end
 
@@ -325,7 +317,8 @@ theorem liveness_code_nonvacuous
       (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness),
       -- the hypotheses of the section, for the example deployment
-      LivenessCodeHypotheses Example.deployment Example.rent Example.contracts s
+      ProgramNotSystem Example.deployment ∧ PairingLaws Example.contracts.e
+      ∧ HashesAgree Example.deployment
       -- the hypotheses of G3a and G3b for the code about the run
       ∧ toWorld? Example.deployment Example.rent s = some specRun.final
       ∧ specRun.WitnessesFor wit
@@ -336,7 +329,7 @@ theorem liveness_code_nonvacuous
           (inputs : Spec.TxInputs),
           toInputs? tx = some inputs
           -- the hypotheses of G3a for the code about the `transact` instruction
-          ∧ ReachesProgram Example.deployment s tx.accounts tx.args.proof ∧ SameRent Example.rent sysvarRent
+          ∧ TransactCompleteHypotheses Example.deployment Example.rent Example.contracts tx sysvarRent s
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend specRun wit inputs witness k
           ∧ Spec.LimitsNotHit specRun.final inputs

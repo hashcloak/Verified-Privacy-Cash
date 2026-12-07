@@ -199,7 +199,7 @@ theorem examples_liveness_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     ∃ (s : CodeModel.State)
       (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness),
-      LivenessCodeHypotheses deployment rent contracts s
+      ProgramNotSystem deployment ∧ PairingLaws contracts.e ∧ HashesAgree deployment
       ∧ toWorld? deployment rent s = some r.final
       ∧ r.WitnessesFor wit
       ∧ ∀ payout feeAmount : ℕ,
@@ -207,7 +207,7 @@ theorem examples_liveness_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
         ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ)
           (inputs : Spec.TxInputs),
           toInputs? tx = some inputs
-          ∧ ReachesProgram deployment s tx.accounts tx.args.proof ∧ SameRent rent sysvarRent
+          ∧ TransactCompleteHypotheses deployment rent contracts tx sysvarRent s
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend r wit inputs witness k
           ∧ Spec.LimitsNotHit r.final inputs
@@ -219,16 +219,16 @@ theorem examples_liveness_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     toy_G3_code_nonvacuous h64
   have ⟨_, _, hgen, hrun⟩ := reach
   have wf := wf_reachable hgen hrun ns hashes
-  refine ⟨s, params, r, wit,
-    { notSystem := ns, laws := laws, hashes := hashes, crypto := crypto, runtime := runtime,
-      pdas := pdas, reachable := reach, initialized := hi },
+  refine ⟨s, params, r, wit, ns, laws, hashes,
     by rw [toWorld?_of_initialized rent wf hi, hfin], hwit, fun payout feeAmount hw => ?_⟩
   obtain ⟨tx, sr, witness, k, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hacc⟩ :=
     hway payout feeAmount hw
   obtain ⟨s', em, hst⟩ := hacc
   obtain ⟨-, hcan⟩ := transact_maps wf hst
-  exact ⟨tx, sr, witness, k, toInputs tx, toInputs?_of_canonical tx hcan, h1, h2, h3, h4, h5, h6,
-    h7, h8, h9, h10, ⟨s', em, hst⟩⟩
+  exact ⟨tx, sr, witness, k, toInputs tx, toInputs?_of_canonical tx hcan,
+    { crypto := crypto, runtime := runtime, pdas := pdas, sameRent := h2,
+      signerPlain := h1.2, initialized := hi, reachable := reach, accounts := h1.1 },
+    h3, h4, h5, h6, h7, h8, h9, h10, ⟨s', em, hst⟩⟩
 
 end
 
