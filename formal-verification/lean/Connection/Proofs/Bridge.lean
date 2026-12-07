@@ -25,18 +25,18 @@ theorem decode_toInputs (C : AltBn128Contracts s G1 G2 GT) (proof : zkcash_core.
     {A Cp : G1} {B : G2} (hA : C.decodeG1 proof.proof_a = some A)
     (hB : C.decodeG2 proof.proof_b = some B) (hC : C.decodeG1 proof.proof_c = some Cp) :
     letI : Spec.Groups := syscallGroups C
-    (toInputs ⟨⟨signers⟩, a, ⟨proof, ext, fee, out1, out2⟩⟩).π.decode = some (Spec.Groth16.Proof.mk A B Cp) := by
+    (toInputs ⟨⟨signers⟩, a, ⟨proof, ext, fee, out1, out2⟩⟩).π.decode? = some (Spec.Groth16.Proof.mk A B Cp) := by
   letI : Spec.Groups := syscallGroups C
-  have e1 : Spec.Groups.decodeG1 (toBytes proof.proof_a.val) = some A := by
-    show (toArray 64#usize (toBytes proof.proof_a.val)).bind C.decodeG1 = some A
-    rw [toArray_toBytes]; exact hA
-  have e2 : Spec.Groups.decodeG2 (toBytes proof.proof_b.val) = some B := by
-    show (toArray 128#usize (toBytes proof.proof_b.val)).bind C.decodeG2 = some B
-    rw [toArray_toBytes]; exact hB
-  have e3 : Spec.Groups.decodeG1 (toBytes proof.proof_c.val) = some Cp := by
-    show (toArray 64#usize (toBytes proof.proof_c.val)).bind C.decodeG1 = some Cp
-    rw [toArray_toBytes]; exact hC
-  simp only [Spec.Groth16.ProofBytes.decode, toInputs, e1, e2, e3]
+  have e1 : Spec.Groups.decodeG1? (toBytes proof.proof_a.val) = some A := by
+    show (toArray? 64#usize (toBytes proof.proof_a.val)).bind C.decodeG1 = some A
+    rw [toArray?_toBytes]; exact hA
+  have e2 : Spec.Groups.decodeG2? (toBytes proof.proof_b.val) = some B := by
+    show (toArray? 128#usize (toBytes proof.proof_b.val)).bind C.decodeG2 = some B
+    rw [toArray?_toBytes]; exact hB
+  have e3 : Spec.Groups.decodeG1? (toBytes proof.proof_c.val) = some Cp := by
+    show (toArray? 64#usize (toBytes proof.proof_c.val)).bind C.decodeG1 = some Cp
+    rw [toArray?_toBytes]; exact hC
+  simp only [Spec.Groth16.ProofBytes.decode?, toInputs, e1, e2, e3]
 
 /-- **The bridge.** If the program's verifier accepts `proof`, the spec's `proofValid` holds for
     the mapped transaction, with the spec instantiated by the syscalls and the program's key. -/
@@ -50,7 +50,7 @@ theorem verifier_bridge (c : Crypto) (C : AltBn128Contracts c.altBn128 G1 G2 GT)
     programVerifier_groth16 c C proof h
   withSyscallSpec C
   -- the decoded points
-  have hdec : (toInputs ⟨⟨signers⟩, a, ⟨proof, ext, fee, out1, out2⟩⟩).π.decode = some ⟨A, B, Cp⟩ := by
+  have hdec : (toInputs ⟨⟨signers⟩, a, ⟨proof, ext, fee, out1, out2⟩⟩).π.decode? = some ⟨A, B, Cp⟩ := by
     exact decode_toInputs C proof a ext fee out1 out2 d1 d2 d3
   refine ⟨⟨A, B, Cp⟩, hdec, ?_⟩
   have hα : (C.decodeG1 zkcash_core.verifying_key.VERIFYING_KEY.vk_alpha_g1).getD 0 = α := by rw [d4]; rfl

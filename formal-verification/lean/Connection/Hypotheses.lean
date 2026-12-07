@@ -29,26 +29,24 @@ variable [Spec.PoseidonHashes] [Spec.Sha]
 /-! ## For every theorem -/
 
 /-- `HashesAgree d` (assumption): the spec's hash functions are the program's. The spec leaves `H2`
-    and `sha256` abstract; this fixes them. Poseidon is constrained only on canonical inputs
-    (below `p`), the only ones the code hashes: nothing is assumed about bytes `≥ p`. -/
+    and `sha256` abstract; this fixes them. Poseidon is constrained only on inputs that are field
+    elements (`toF?`): nothing is assumed about bytes `≥ p`. -/
 structure HashesAgree (d : CodeModel.Deployment) : Prop where
-  /-- Poseidon of two canonical tree nodes is canonical and is the spec's `H2`. Stated only for
-      canonical inputs because the code hashes nothing else: it hashes range-checked leaves and
-      stored nodes, which are proved canonical (`WellFormed`).
+  /-- Poseidon of two field elements is the field element the spec's `H2` gives.
       Why the assumption holds: `light-poseidon` computes in `ark_bn254::Fr` (modulus `p`) and
       writes canonical bytes. -/
-  poseidon : ∀ a b h, Canonical a → Canonical b → d.crypto.hasher.hash_pair a b = ok h →
-    Canonical h ∧ toF h = Spec.PoseidonHashes.H2 (toF a) (toF b)
-  /-- The program's zero hashes `0, …, 26` are canonical and equal the spec's `Z 0, …, Z 26`.
+  poseidon : ∀ a b h x y, toF? a = some x → toF? b = some y →
+    d.crypto.hasher.hash_pair a b = ok h → toF? h = some (Spec.PoseidonHashes.H2 x y)
+  /-- The program's zero hashes `0, …, 26` are the spec's `Z 0, …, Z 26`.
       Why the assumption holds: they are Poseidon outputs (checked by the fork's
       `zero_bytes_are_empty_subtree_roots` test), and entry 0 is zero. -/
   zeroBytes : ∃ z, d.crypto.hasher.zero_bytes = ok z ∧
-    ∀ i, i ≤ 26 → Canonical (z.val[i]!) ∧ toF (z.val[i]!) = Spec.Z i
+    ∀ i, i ≤ 26 → toF? z.val[i]! = some (Spec.Z i)
   /-- The program's SHA-256 is the spec's `sha256` (used for the external data hash). -/
   sha256 : ∀ x h, d.crypto.sha256.hash x = ok h → toBytes h.val = Spec.Sha.sha256 (toBytes x.val)
 
 /-- `SameRent rent sysvarRent` (assumption): the code and the spec use the same rent. The spec
-    takes its rent amounts as given (`toWorld` reads them from `rent`); the code reads Solana's
+    takes its rent amounts as given (`toWorld?` reads them from `rent`); the code reads Solana's
     `Rent` sysvar (`sysvarRent`, the runtime's, not the sender's). Ruled out: a Solana transaction
     that sees a different rent, or none. `transact_sound` takes it for its `transact`
     instruction, `run_sound` for every program instruction (`SameRentInRun`). -/
@@ -220,7 +218,7 @@ structure RunCompleteHypotheses (d : CodeModel.Deployment) (rent : Nat → U64)
   deployment : params.deploymentData = toDeploymentData d rent
   /-- No address collision occurs. -/
   noCollision :
-    ¬ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof tx = some proof}
+    ¬ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof? tx = some proof}
 
 /-- `LivenessCodeHypotheses d rent C s`: the hypotheses that G3a and G3b for the code
     (`CodeModelStatements.lean`) take about the deployment and the chain state `s`. Those about

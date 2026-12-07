@@ -85,13 +85,13 @@ def zeroBytes : Std.Array U8 32#usize := Std.Array.repeat 32#usize 0#u8
 
 theorem checkPublicAmount_L1 :
     zkcash_core.utils.check_public_amount arkFr 0#i64 0#u64 zeroBytes = ok false ∧
-      Spec.pubAmtConsistent (0#i64).val (0#u64).val (toF zeroBytes) ∧
+      toF? zeroBytes = some 0 ∧ Spec.pubAmtConsistent (0#i64).val (0#u64).val 0 ∧
         Spec.amountsInRange (0#i64).val (0#u64).val := by
   have hb : beNat zeroBytes = 0 := by rfl
   have hz : toF zeroBytes = 0 := by simp only [toF_def, hb, Nat.cast_zero]
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, (toF?_eq_some_iff _ _).mpr ⟨by rw [canonical_def, hb]; decide, hz⟩, ?_⟩
   · rw [checkPublicAmount_eq]; simp
-  · simp [Spec.pubAmtConsistent, Spec.amountsInRange, hz]
+  · simp [Spec.pubAmtConsistent, Spec.amountsInRange]
 
 /-! ## `is_known_root` ↔ `rootKnown` -/
 

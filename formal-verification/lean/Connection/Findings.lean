@@ -23,7 +23,7 @@ namespace Connection
     the spec's checks hold and the code returns `false`. -/
 theorem checkPublicAmount_L1_counterexample :
     CodeModel.check_public_amount CodeModel.arkFr 0#i64 0#u64 zeroBytes = ok false ∧
-      Spec.pubAmtConsistent (0#i64).val (0#u64).val (toF zeroBytes) ∧
+      toF? zeroBytes = some 0 ∧ Spec.pubAmtConsistent (0#i64).val (0#u64).val 0 ∧
         Spec.amountsInRange (0#i64).val (0#u64).val :=
   checkPublicAmount_L1
 

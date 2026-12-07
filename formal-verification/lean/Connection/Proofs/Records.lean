@@ -1,4 +1,5 @@
 import Connection.Proofs.RunMapsToSpec
+import Connection.Proofs.MapsSucceed
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 /-! # Proofs: a code run, mapped, is a spec run (`run_sound`)
@@ -295,6 +296,7 @@ theorem walkData_eq {d : Deployment} {rent : Nat → U64} {params : Spec.InitPar
       have hjc : j < (splitAtTransacts run).segments.length := by omega
       simp [worldAfterTransacts, SplitRun.specWorlds, SplitRun.transacts, hT,
         List.getElem?_eq_getElem hjc]
+      omega
   · have hjc : j < (splitAtTransacts run).segments.length := by
       simpa [SplitRun.specTxs, SplitRun.transacts] using hj
     have hseg := List.getElem?_eq_getElem hjc
@@ -345,14 +347,15 @@ omit [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1] [Module Spec.F Spec.G1] [Co
 theorem starts_of {d : Deployment} {rent : Nat → U64} {params : Spec.InitParams}
     {init : RunStep} {txEnv : TxEnv} {a : InitializeAccounts} {em : List CommitmentData}
     (hev : init.event = .program txEnv (.initialize a) em)
-    (hm : InitializeMatches d rent params txEnv a init.after) :
+    (hm : InitializeMatches d rent params txEnv a init.after)
+    (hw : toWorld? d rent init.after = some (toWorld d rent init.after)) :
     InitializeStarts d rent init params := by
   obtain ⟨hdep, hinit, hsig, -, hstart, hchange⟩ := hm
-  refine ⟨hdep, ?_, fun x hp ht hc => ?_, hchange⟩
+  refine ⟨hdep, ?_, _, hw, fun x hp ht hc => ?_, hchange⟩
   · rcases init with ⟨b, ev, af⟩
     simp only at hev
     subst hev
-    show MappedStepKind.initialize _ _ = _
+    show some (MappedStepKind.initialize _ _) = _
     rw [hinit, hsig]
   · have h := congrArg (fun w => Spec.World.balances w x) hstart
     simp only [startWorldOf, Spec.initWorld] at h
@@ -364,14 +367,15 @@ theorem starts_of {d : Deployment} {rent : Nat → U64} {params : Spec.InitParam
 theorem MapsToSpecRun.initializeStarts {d : Deployment} {rent : Nat → U64} {steps : List RunStep}
     {sₙ : State} {params : Spec.InitParams} (h : MapsToSpecRun d rent steps sₙ params)
     {preInit run : List RunStep} {init : RunStep} (hs : steps = preInit ++ init :: run)
-    (hinit : init.isInitialize = true) :
+    (hinit : init.isInitialize = true)
+    (hw : toWorld? d rent init.after = some (toWorld d rent init.after)) :
     InitializeStarts d rent init params := by
   rcases init with ⟨b, ev, af⟩
   cases ev with
   | env => simp [RunStep.isInitialize] at hinit
   | program txEnv ix em =>
     cases ix with
-    | «initialize» a => exact starts_of rfl (h.start _ (by rw [hs]; simp) txEnv a em rfl)
+    | «initialize» a => exact starts_of rfl (h.start _ (by rw [hs]; simp) txEnv a em rfl) hw
     | _ => simp [RunStep.isInitialize] at hinit
 
 /-- The walk's spec run, with exactly the mapped data. -/
@@ -403,51 +407,89 @@ section
 variable [Spec.PoseidonHashes] [Spec.Sha] {G1 G2 GT : Type} [AddCommGroup G1] [Inhabited G2]
   [Module Spec.F G1] [CommGroup GT]
 
-/-- **Every step after `initialize`, other than a `transact` instruction, is allowed.** In a code
-    run from genesis with the soundness assumptions, split at its `initialize` instruction `init`,
-    every later step that is not a `transact` instruction, mapped into the spec, is allowed
-    between spec transactions (`MappedStep.AllowedBetweenTransacts`), by its own per-step lemma. -/
-theorem post_allowed {d : Deployment} {rent : Nat → U64}
-    {C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT} (laws : PairingLaws C.e)
+/-- **After `initialize` the program is initialized.** In a code run from genesis with the
+    soundness assumptions, split at its `initialize` instruction `init`, the state right after
+    `init` is well-formed and initialized, and the rest is a code run from it. -/
+theorem after_initialize {d : Deployment} {rent : Nat → U64}
+    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
     (hpid : d.programId ≠ systemProgram) (hashes : HashesAgree d)
     {s₀ sₙ : State} (hgen : Genesis d.programId s₀) {preInit run : List RunStep} {init : RunStep}
     (hrun : CodeRun d s₀ (preInit ++ init :: run) sₙ)
     (hf : RunFacts d (eventsOf (preInit ++ init :: run)))
     (sameRent : ∀ tx ix em, .program tx ix em ∈ eventsOf (preInit ++ init :: run) →
       SameRent rent tx.minimumBalance)
-    (hinit : init.isInitialize = true) (hpost : ∀ step ∈ run, step.isInitialize = false) :
-    withSyscallSpec C in ∀ step ∈ run, step.asTransact? = none →
-      (toMappedStep d rent step).AllowedBetweenTransacts := by
-  withSyscallSpec C
-  intro x hx hnt
-  obtain ⟨l₁, l₂, rfl⟩ := List.append_of_mem hx
-  have hsplit : preInit ++ init :: (l₁ ++ x :: l₂) = (preInit ++ init :: l₁) ++ x :: l₂ := by simp
-  rw [hsplit] at hrun hf sameRent
-  obtain ⟨hpref, hev, -⟩ := CodeRun.split hrun
-  have hsub : ∀ e, e ∈ eventsOf (preInit ++ init :: l₁) →
-      e ∈ eventsOf ((preInit ++ init :: l₁) ++ x :: l₂) :=
-    fun e he => by rw [eventsOf_append]; exact List.mem_append_left _ he
-  have hinv := mapInv_of_runFacts (C := C) laws hpid hashes hgen hpref
+    (hinit : init.isInitialize = true) :
+    WellFormed d init.after ∧ Initialized d init.after ∧ CodeRun d init.after run sₙ := by
+  obtain ⟨hpref, hev, hrest⟩ := CodeRun.split hrun
+  have hupto : CodeRun d s₀ (preInit ++ [init]) init.after := hpref.append (.cons hev (.nil _))
+  have hsplit : preInit ++ init :: run = (preInit ++ [init]) ++ run := by simp
+  have hsub : ∀ e, e ∈ eventsOf (preInit ++ [init]) → e ∈ eventsOf (preInit ++ init :: run) :=
+    fun e he => by rw [hsplit, eventsOf_append]; exact List.mem_append_left _ he
+  obtain ⟨wf, hn | ⟨hi, -⟩⟩ := mapInv_of_runFacts (C := C) laws hpid hashes hgen hupto
     ⟨hf.fixedAddressesDiffer, fun tx ix em hm => hf.eachStep tx ix em (hsub _ hm)⟩
     (fun tx ix em hm => sameRent tx ix em (hsub _ hm))
-  obtain ⟨wf, hn | ⟨hi, -⟩⟩ := hinv
   · have := hn.2 init (by simp)
     rcases init with ⟨b, ev, af⟩
     simp only at this
     subst this
     simp [RunStep.isInitialize] at hinit
-  rcases x with ⟨b, ev, af⟩
-  cases ev with
-  | env => exact outsideAction_allowed hi hev
-  | program tx ix em =>
+  · exact ⟨wf, hi, hrest⟩
+
+/-- **Every map of the split succeeds.** In a code run from a well-formed, initialized state,
+    every `transact` instruction and its states, every other step, and the admin changes of
+    every segment map into the spec, to the total maps' values. -/
+theorem run_maps {d : Deployment} (rent : Nat → U64) (hpid : d.programId ≠ systemProgram)
+    (hashes : HashesAgree d) {s sₙ : State} {run : List RunStep} (hrun : CodeRun d s run sₙ)
+    (wf : WellFormed d s) (hi : Initialized d s) :
+    (∀ t ∈ (splitAtTransacts run).transacts, toInputs? t.tx = some (toInputs t.tx) ∧
+      toWorld? d rent t.before = some (toWorld d rent t.before) ∧
+      toWorld? d rent t.after = some (toWorld d rent t.after))
+    ∧ (∀ x ∈ (splitAtTransacts run).others, toMappedStep? d rent x = some (toMappedStep d rent x))
+    ∧ (∀ seg ∈ (splitAtTransacts run).segments,
+        adminChangesOf? d seg.between = some (adminChangesOf d seg.between)) := by
+  have along := along_initialized hpid hashes hrun wf hi
+  have hc := splitAtTransacts_correct_of run
+  refine ⟨fun t ht => ?_, fun x hx => ?_, fun seg hseg => ?_⟩
+  · obtain ⟨hb, ha, hev⟩ := along t.toRunStep (hc.1 ▸ SplitRun.mem_join_of_mem_transacts ht)
     obtain ⟨hstep, -⟩ := hev
-    cases ix with
-    | «initialize» a =>
-      have := hpost _ (List.mem_append_right _ List.mem_cons_self)
-      simp [RunStep.isInitialize] at this
-    | updateDepositLimit a l => exact updateDepositLimit_allowed wf hi hstep
-    | updateGlobalConfig a dep wd m => exact updateGlobalConfig_allowed wf hi hstep
-    | transact a proof ext fee out1 out2 => simp [RunStep.asTransact?] at hnt
+    obtain ⟨-, hcan⟩ := transact_maps hb.1 hstep
+    exact ⟨toInputs?_of_canonical t.tx hcan, toWorld?_of_initialized rent hb.1 hb.2,
+      toWorld?_of_initialized rent ha.1 ha.2⟩
+  · obtain ⟨hb, ha, hev⟩ := along x (hc.1 ▸ SplitRun.mem_join_of_mem_others hx)
+    exact toMappedStep?_of rent hb ha hev
+  · have hxo : ∀ x ∈ seg.between, x ∈ (splitAtTransacts run).others := fun x hx => by
+      simp only [SplitRun.others, List.mem_append, List.mem_flatMap]
+      exact Or.inl ⟨seg, hseg, hx⟩
+    apply adminChangesOf?_of
+    · intro x hx
+      obtain ⟨hb, -, hev⟩ := along x (hc.1 ▸ SplitRun.mem_join_of_mem_others (hxo x hx))
+      exact toMappedStepKind?_of hb.1 hb.2 hev
+    · intro x hx
+      exact MappedStep.isBetweenTransacts_of_allowed (others_allowed (rent := rent) hpid hashes
+        hrun wf hi x (hc.1 ▸ SplitRun.mem_join_of_mem_others (hxo x hx)) (hc.2 x (hxo x hx)))
+
+/-- The spec run's data, given as the total maps' values, is what the partial maps return, once
+    every map of the split succeeds (`run_maps`). -/
+theorem split_maps_eq {d : Deployment} {rent : Nat → U64} {run : List RunStep}
+    (params : Spec.InitParams) {txs : List Spec.TxInputs} {ws : ℕ → Spec.World}
+    {uv : ℕ → Spec.UpdatedValuesBetweenTransacts}
+    (hT : ∀ t ∈ (splitAtTransacts run).transacts, toInputs? t.tx = some (toInputs t.tx) ∧
+      toWorld? d rent t.before = some (toWorld d rent t.before) ∧
+      toWorld? d rent t.after = some (toWorld d rent t.after))
+    (hA : ∀ seg ∈ (splitAtTransacts run).segments,
+      adminChangesOf? d seg.between = some (adminChangesOf d seg.between))
+    (htx : txs = (splitAtTransacts run).specTxs)
+    (hws : ws = (splitAtTransacts run).specWorlds d rent params)
+    (huv : uv = (splitAtTransacts run).specUpdatedValues d rent params) :
+    (splitAtTransacts run).specTxs? = some txs
+    ∧ (∀ j, (splitAtTransacts run).specWorlds? d rent params j = some (ws j))
+    ∧ (∀ j, (splitAtTransacts run).specUpdatedValues? d rent params j = some (uv j)) := by
+  refine ⟨?_, fun j => ?_, fun j => ?_⟩
+  · rw [SplitRun.specTxs?_of (fun t ht => (hT t ht).1), htx]
+  · rw [SplitRun.specWorlds?_of params (fun t ht => (hT t ht).2.2) j, hws]
+  · rw [SplitRun.specUpdatedValues?_of params
+      (fun seg hseg => ⟨(hT seg.transact (List.mem_map_of_mem hseg)).2.1, hA seg hseg⟩)
+      (fun t ht => (hT t ht).2.2) j, huv]
 
 /-- **Every code run, mapped, is a spec run (proof).** -/
 theorem run_sound_of {d : Deployment} {rent : Nat → U64} {s₀ sₙ : State}
@@ -465,12 +507,11 @@ theorem run_sound_of {d : Deployment} {rent : Nat → U64} {s₀ sₙ : State}
          ∧ (∀ step ∈ preInit, step.event = .env)
          ∧ InitializeStarts d rent init params
          ∧ let split := splitAtTransacts run
-           specRun.txs = split.specTxs
-           ∧ specRun.ws = split.specWorlds d rent params
-           ∧ specRun.updatedValues = split.specUpdatedValues d rent params
-           ∧ (∀ t ∈ split.transacts,
-                Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
-           ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts))
+           split.specTxs? = some specRun.txs
+           ∧ (∀ j, split.specWorlds? d rent params j = some (specRun.ws j))
+           ∧ (∀ j, split.specUpdatedValues? d rent params j = some (specRun.updatedValues j))
+           ∧ (∀ t ∈ split.transacts, TransactHolds d rent t.tx t.before t.after)
+           ∧ (∀ step ∈ split.others, step.AllowedBetweenTransacts d rent))
     ∨ AddressCollision d (proofsIn steps) := by
   withSyscallSpec C
   by_cases hc : AddressCollision d (proofsIn steps)
@@ -479,21 +520,30 @@ theorem run_sound_of {d : Deployment} {rent : Nat → U64} {s₀ sₙ : State}
   rcases (mapInv_of_runFacts laws hpid hashes hgen hrun hf sameRent.events).2 with
     ⟨hn, henv⟩ | ⟨_, params, h⟩
   · exact Or.inl ⟨henv, hn⟩
-  obtain ⟨preInit, init, run, hs, hpre, hinit, hpost⟩ := h.split
+  obtain ⟨preInit, init, run, hs, hpre, hinit, -⟩ := h.split
   obtain ⟨r, htx, hws, huv⟩ := h.exists_mapped hs hpre hinit
   have hsq := transactSquare_of_runFacts laws hpid hashes hgen hrun hf sameRent.events
-  have hall : ∀ x ∈ run, x.asTransact? = none →
-      (toMappedStep d rent x).AllowedBetweenTransacts := by
-    subst hs
-    exact post_allowed laws hpid hashes hgen hrun hf sameRent.events hinit hpost
+  have hrun' := hrun; have hf' := hf; have hsr := sameRent.events
+  rw [hs] at hrun' hf' hsr
+  obtain ⟨wfi, hii, hrest⟩ := after_initialize C laws hpid hashes hgen hrun' hf' hsr hinit
+  obtain ⟨hT, hO, hA⟩ := run_maps rent hpid hashes hrest wfi hii
+  have hall := others_allowed (rent := rent) hpid hashes hrest wfi hii
   have hcorrect := splitAtTransacts_correct_of run
   have hinRun : ∀ x ∈ run, x ∈ steps := fun x hx => by
     rw [hs]; exact List.mem_append_right _ (List.mem_cons_of_mem _ hx)
-  exact Or.inr (Or.inl ⟨preInit, init, run, params, r, hs, hpre, h.initializeStarts hs hinit,
-    htx, hws, huv,
-    fun t ht => hsq t.toRunStep
-      (hinRun _ (hcorrect.1 ▸ SplitRun.mem_join_of_mem_transacts ht)) _ _ _ _ _ _ _ _ rfl,
-    fun x hx => hall _ (hcorrect.1 ▸ SplitRun.mem_join_of_mem_others hx) (hcorrect.2 x hx)⟩)
+  obtain ⟨e1, e2, e3⟩ := split_maps_eq params hT hA htx hws huv
+  refine Or.inr (Or.inl ⟨preInit, init, run, params, r, hs, hpre,
+    h.initializeStarts hs hinit (toWorld?_of_initialized rent wfi hii), e1, e2, e3,
+    fun t ht => ?_, fun x hx => ?_⟩)
+  · obtain ⟨h1, h2, h3⟩ := hT t ht
+    have hsq' := hsq t.toRunStep (hinRun _ (hcorrect.1 ▸ SplitRun.mem_join_of_mem_transacts ht))
+      _ _ _ _ _ _ _ _ rfl
+    unfold TransactHolds HoldsMapped
+    rw [h1, h2, h3]
+    exact hsq'
+  · unfold RunStep.AllowedBetweenTransacts
+    rw [hO x hx]
+    exact hall _ (hcorrect.1 ▸ SplitRun.mem_join_of_mem_others hx) (hcorrect.2 x hx)
 
 end
 
@@ -528,8 +578,13 @@ theorem mapped_satisfies {d : Deployment} {rent : Nat → U64} {s₀ s : State}
     exact (hn.1 _ _ ht).elim
   · obtain ⟨preInit, init, run, hs, hpre, hinit, -⟩ := h.split
     obtain ⟨r, htx, hws, huv⟩ := h.exists_mapped hs hpre hinit
-    exact ⟨params, r, ⟨preInit, init, run, hs, hpre, h.initializeStarts hs hinit, htx, hws, huv⟩,
-      hP params r⟩
+    have hrun' := hrun; have hf' := runFacts; have hsr := sameRent
+    rw [hs] at hrun' hf' hsr
+    obtain ⟨wfi, hii, hrest⟩ := after_initialize C laws hpid hashes hgen hrun' hf' hsr hinit
+    obtain ⟨hT, -, hA⟩ := run_maps rent hpid hashes hrest wfi hii
+    exact ⟨params, r, ⟨preInit, init, run, hs, hpre,
+      h.initializeStarts hs hinit (toWorld?_of_initialized rent wfi hii),
+      split_maps_eq params hT hA htx hws huv⟩, hP params r⟩
 
 end
 
@@ -554,7 +609,9 @@ theorem InitializeStarts.isInitialize {step : RunStep}
   rcases step with ⟨b, ev, af⟩
   cases ev with
   | env => cases hk
-  | program txEnv ix em => cases ix <;> first | rfl | cases hk
+  | program txEnv ix em =>
+    cases ix <;> simp_all [toMappedStepKind?, RunStep.isInitialize, Option.bind_eq_bind,
+      Option.bind_eq_some_iff, Option.map_eq_some_iff]
 
 theorem _root_.Spec.Run.IsSpecRunOf.deployment (h : r.IsSpecRunOf d rent steps) :
     params.deploymentData = toDeploymentData d rent := by
@@ -564,7 +621,7 @@ theorem _root_.Spec.Run.IsSpecRunOf.deployment (h : r.IsSpecRunOf d rent steps) 
 theorem _root_.Spec.Run.IsSpecRunOf.txs_eq (h : r.IsSpecRunOf d rent steps) :
     r.txs = toTxInputs steps := by
   obtain ⟨_, init, _, hs, hpre, hst, htx, -⟩ := h
-  exact htx.trans (walkData_eq (d := d) (rent := rent) (params := params) init.after hs
+  exact (SplitRun.specTxs?_eq_some htx).trans (walkData_eq (d := d) (rent := rent) (params := params) init.after hs
     hpre hst.isInitialize).1.symm
 
 theorem _root_.Spec.Run.IsSpecRunOf.updatedValues_eq (h : r.IsSpecRunOf d rent steps)
@@ -573,8 +630,8 @@ theorem _root_.Spec.Run.IsSpecRunOf.updatedValues_eq (h : r.IsSpecRunOf d rent s
       (worldBeforeTransact d rent steps sₙ j).state.config, adminChangesBefore d steps j⟩ := by
   obtain ⟨_, _, _, hs, hpre, hst, htx, -, huv⟩ := h
   have h := (walkData_eq (d := d) (rent := rent) (params := params) sₙ hs
-    hpre hst.isInitialize).2.2.1 j (by rw [← htx]; exact hj)
-  rw [huv, h]
+    hpre hst.isInitialize).2.2.1 j (by rw [← SplitRun.specTxs?_eq_some htx]; exact hj)
+  rw [SplitRun.specUpdatedValues?_eq_some (huv j), h]
 
 end
 

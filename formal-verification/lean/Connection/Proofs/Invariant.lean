@@ -32,10 +32,12 @@ structure WellFormed (d : Deployment) (s : State) : Prop where
   config : ∀ k c, HoldsGlobalConfig d.programId s k c → k = d.configAddress ∧
     c.deposit_fee_rate.val ≤ 10000 ∧ c.withdrawal_fee_rate.val ≤ 10000 ∧
     c.fee_error_margin.val ≤ 10000 ∧ c.bump = d.canonicalBump globalConfigSeeds
-  /-- Every root stored in the history of a tree the program owns is canonical (big-endian
-      value below the field modulus): the program stores only the zero hashes, zero bytes and
-      Poseidon outputs of canonical values there (`HashesAgree.zeroBytes`, `HashesAgree.poseidon`). -/
-  storedRoots : ∀ k t, HoldsTree d.programId s k t → ∀ j : Fin 100, Canonical t.root_history.val[j.val]!
+  /-- The root of a tree the program owns, and every root stored in its history, is canonical
+      (big-endian value below the field modulus): the program stores only the zero hashes, zero
+      bytes and Poseidon outputs of canonical values there (`HashesAgree.zeroBytes`,
+      `HashesAgree.poseidon`). -/
+  storedRoots : ∀ k t, HoldsTree d.programId s k t →
+    Canonical t.root ∧ ∀ j : Fin 100, Canonical t.root_history.val[j.val]!
   /-- Every subtree stored in a tree the program owns is canonical: the program stores only
       zero hashes, leaves the verifier range-checked, and Poseidon outputs there. Needed by
       completeness (Poseidon answers only on canonical inputs). -/

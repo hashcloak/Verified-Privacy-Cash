@@ -29,7 +29,7 @@ variable [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT]
     whose points decode and which verifies. The toy run takes its proofs from this. -/
 def Groth16CompleteBytes [PoseidonHashes] [Sha] : Prop :=
   ∀ x w, RelationS x w → ∃ πb : Groth16.ProofBytes, ∃ π,
-    πb.decode = some π ∧ Groth16.verify Deployment.vk π x
+    πb.decode? = some π ∧ Groth16.verify Deployment.vk π x
 
 attribute [local instance] toyHashes toySha
 
@@ -760,8 +760,8 @@ attribute [local instance] toyGroups toyG1Group toyG1Module toyGTGroup
 /-- Toy completeness on the wire: in the toy groups every proof verifies, and the empty bytes
     decode to the point `0`. -/
 theorem toyCompleteBytes [PoseidonHashes] [Sha] : Groth16CompleteBytes :=
-  have h1 : Groups.decodeG1 [] = some (0 : G1) := congrArg some Nat.cast_zero
-  have h2 : Groups.decodeG2 [] = some (0 : F) := congrArg some Nat.cast_zero
-  fun _ _ _ => ⟨⟨[], [], []⟩, ⟨0, (0 : F), 0⟩, by simp [Groth16.ProofBytes.decode, h1, h2], rfl⟩
+  have h1 : Groups.decodeG1? [] = some (0 : G1) := congrArg some Nat.cast_zero
+  have h2 : Groups.decodeG2? [] = some (0 : F) := congrArg some Nat.cast_zero
+  fun _ _ _ => ⟨⟨[], [], []⟩, ⟨0, (0 : F), 0⟩, by simp [Groth16.ProofBytes.decode?, h1, h2], rfl⟩
 
 end Spec.NonVacuity

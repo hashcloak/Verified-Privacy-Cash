@@ -611,8 +611,8 @@ theorem appendLoop_canonical (H : merkle_tree.Hasher Unit)
     exact ⟨ha, hcur⟩
 
 omit [Spec.PoseidonHashes] in
-/-- If `append` returns `Ok` and the tree's stored roots are canonical, so are the new tree's:
-    the new slot holds the loop's final hash, a Poseidon output. -/
+/-- If `append` returns `Ok` and the tree's stored roots are canonical, so are the new tree's,
+    and so is its new root: the new slot and the root hold the loop's final hash, a Poseidon output. -/
 theorem append_history_canonical (H : merkle_tree.Hasher Unit)
     (hc : ∀ a b h, Canonical a → Canonical b → H.hash_pair a b = ok h → Canonical h)
     (z : Std.Array (Std.Array U8 32#usize) 41#usize) (hzb : H.zero_bytes = ok z)
@@ -622,7 +622,7 @@ theorem append_history_canonical (H : merkle_tree.Hasher Unit)
     (hhist : ∀ j : Fin 100, Canonical t.root_history.val[j.val]!)
     (hsub : ∀ j : Fin 26, Canonical t.subtrees.val[j.val]!) (hleaf : Canonical leaf)
     (h : merkle_tree.append H leaf t = ok (.Ok p, t')) :
-    ∀ j : Fin 100, Canonical t'.root_history.val[j.val]! := by
+    Canonical t'.root ∧ ∀ j : Fin 100, Canonical t'.root_history.val[j.val]! := by
   obtain ⟨hheight, hsize, hidx⟩ := hshape
   unfold merkle_tree.append at h
   have hhu : (UScalar.cast .Usize t.height).val = 26 := by simp [hheight]
@@ -709,7 +709,7 @@ theorem append_history_canonical (H : merkle_tree.Hasher Unit)
   have hroot1 : Canonical root1 :=
     (appendLoop_canonical H hc z hzb hzc _ _ _ _ _ _ (by simpa using hhu)
       (fun i hi => hsub ⟨i, hi⟩) hleaf hlp).2
-  intro j
+  refine ⟨hroot1, fun j => ?_⟩
   show Canonical a2'.val[j.val]!
   rw [ha2v]
   have hlen : t.root_history.val.length = 100 := by simp
@@ -879,24 +879,38 @@ theorem initLoop_subtrees (iter : core.ops.range.Range Usize)
     subst hrr
     exact ha
 
+/-- `HashesAgree.poseidon` with `Canonical` and `toF`. -/
+theorem HashesAgree.poseidon_old [Spec.Sha] {d : Deployment} (hashes : HashesAgree d) :
+    ∀ a b h, Canonical a → Canonical b → d.crypto.hasher.hash_pair a b = ok h →
+      Canonical h ∧ toF h = Spec.PoseidonHashes.H2 (toF a) (toF b) := fun a b h ha hb hh =>
+  (toF?_eq_some_iff _ _).mp (hashes.poseidon a b h _ _ ((toF?_eq_some_iff _ _).mpr ⟨ha, rfl⟩)
+    ((toF?_eq_some_iff _ _).mpr ⟨hb, rfl⟩) hh)
+
+/-- `HashesAgree.zeroBytes` with `Canonical` and `toF`. -/
+theorem HashesAgree.zeroBytes_old [Spec.Sha] {d : Deployment} (hashes : HashesAgree d) :
+    ∃ z, d.crypto.hasher.zero_bytes = ok z ∧
+      ∀ i, i ≤ 26 → Canonical (z.val[i]!) ∧ toF (z.val[i]!) = Spec.Z i := by
+  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes
+  exact ⟨z, hzb, fun i hi => (toF?_eq_some_iff _ _).mp (hZ i hi)⟩
+
 /-- Poseidon of canonical inputs is canonical (`HashesAgree.poseidon`). -/
 theorem HashesAgree.poseidon_canonical [Spec.Sha] {d : Deployment}
     (hashes : HashesAgree d) :
     ∀ a b h, Canonical a → Canonical b → d.crypto.hasher.hash_pair a b = ok h → Canonical h :=
-  fun a b h ha hb hh => (hashes.poseidon a b h ha hb hh).1
+  fun a b h ha hb hh => (hashes.poseidon_old a b h ha hb hh).1
 
 /-- The zero hashes are canonical (`HashesAgree.zeroBytes`). -/
 theorem HashesAgree.zeroBytes_canonical [Spec.Sha] {d : Deployment}
     (hashes : HashesAgree d) :
     ∃ z, d.crypto.hasher.zero_bytes = ok z ∧ ∀ i, i ≤ 26 → Canonical (z.val[i]!) := by
-  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes
+  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes_old
   exact ⟨z, hzb, fun i hi => (hZ i hi).1⟩
 
 /-- The zero hashes are the spec's empty-subtree roots (`HashesAgree.zeroBytes`). -/
 theorem HashesAgree.zeroBytes_agree [Spec.Sha] {d : Deployment}
     (hashes : HashesAgree d) :
     ∃ z, d.crypto.hasher.zero_bytes = ok z ∧ ∀ i, i ≤ 26 → toF (z.val[i]!) = Spec.Z i := by
-  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes
+  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes_old
   exact ⟨z, hzb, fun i hi => (hZ i hi).2⟩
 
 /-- `append_ok` with the hash assumptions of `HashesAgree`, for a canonical leaf and canonical
@@ -909,8 +923,8 @@ theorem append_ok' [Spec.Sha] (d : Deployment) (hashes : HashesAgree d) (leaf : 
       t.next_index.val < 2 ^ 26 ∧ t'.next_index.val = t.next_index.val + 1 ∧
       t'.authority = t.authority ∧ t'.max_deposit_amount = t.max_deposit_amount ∧
       t'.bump = t.bump := by
-  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes
-  exact append_ok d.crypto.hasher hashes.poseidon z hzb hZ leaf t t' p hshape
+  obtain ⟨z, hzb, hZ⟩ := hashes.zeroBytes_old
+  exact append_ok d.crypto.hasher hashes.poseidon_old z hzb hZ leaf t t' p hshape
     (fun i hi => hsub ⟨i, hi⟩) hleaf h
 
 /-- `append_subtrees_canonical` with the hash assumptions of `HashesAgree`. -/

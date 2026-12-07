@@ -49,7 +49,7 @@ def SeedCollision (d : CodeModel.Deployment) (S : Set (List U8)) : Prop :=
 
     For one `transact` instruction, `proofs` is `{proof}`; for a code run, its proofs
     (`proofsIn`); for a spec run, its spec transactions' proofs read as the code's
-    (`fromSpecProof`). -/
+    (`fromSpecProof?`). -/
 def AddressCollision (d : CodeModel.Deployment) (proofs : Set CodeModel.Proof) : Prop :=
   SeedCollision d (fixedSeeds d) ∨ ∃ proof ∈ proofs, SeedCollision d (transactSeeds d proof)
 

@@ -43,7 +43,7 @@ theorem toy_run_complete_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
       ∧ params.deploymentData = toDeploymentData toyD toyRent
       ∧ (∀ tx ∈ r.txs, tx.extAmt ≠ 0)
       ∧ (∀ tx ∈ r.txs, tx.π.A ≠ List.replicate 64 0)
-      ∧ ¬ AddressCollision toyD {proof | ∃ tx ∈ r.txs, fromSpecProof tx = some proof}
+      ∧ ¬ AddressCollision toyD {proof | ∃ tx ∈ r.txs, fromSpecProof? tx = some proof}
       ∧ r.txs = [depInputs] := by
   obtain ⟨s₁, s₂, e₂, h1, -, hpid, h2, -, depAssumptions, depAddressesDiffer, -⟩ := toy_run
   have hpath : CodeRun toyD toyS0 [⟨toyS0, .program toyTx (.initialize toyInitA) [], s₁⟩,
@@ -88,8 +88,8 @@ theorem toy_run_complete_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
     · exact noCollision_of_distinct toy_fixed_addresses hf
     · -- the deposit's proof, read as the code's, is `fromSpecProofOrZero depInputs`
       have h0 : 0 < r.txs.length := by simp [hr]
-      have heq : fromSpecProof r.txs[0] = some (fromSpecProofOrZero r.txs[0]) :=
-        fromSpecProof_eq_some (d := toyD) toyC (by exact (r.step 0 h0).1)
+      have heq : fromSpecProof? r.txs[0] = some (fromSpecProofOrZero r.txs[0]) :=
+        fromSpecProof?_eq_some (d := toyD) toyC (by exact (r.step 0 h0).1)
       rw [hj _ (List.getElem_mem h0)] at heq
       rw [hj tx h, heq] at hp
       obtain rfl := Option.some.inj hp

@@ -278,7 +278,7 @@ theorem toy_init_ok : ∃ (s₁ : State) (tree : merkle_tree.MerkleTreeAccount)
   have p3 : configA = toyInitA.globalConfig := rfl
   refine ⟨_, tree, token, config,
     execInitialize_ok_of hvalid rfl (by rw [hA, Option.bind_some, hB, Option.bind_some, hC]) rfl hres hTL,
-    ?_, ?_, ?_, ?_, ?_, hshape, hroots, hsubs, hT0, hTn, hTb, hTm, hkb, hcb, hdr, hwr, hmr⟩
+    ?_, ?_, ?_, ?_, ?_, hshape, hroots.2, hsubs, hT0, hTn, hTb, hTm, hkb, hcb, hdr, hwr, hmr⟩
   · -- the tree account
     simp only [State.set, if_neg n2, if_neg n1, if_pos p1]
     rw [kC toyInitA.treeAccount h1 h5, kB toyInitA.treeAccount h1 h4]

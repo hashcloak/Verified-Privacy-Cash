@@ -87,15 +87,12 @@ structure RuntimeFacts (rent : Nat → U64) : Prop where
 Completeness must show that the code reaches `ok`: the cryptography returns a value, and Anchor's
 checks on derived addresses pass. It also uses `RuntimeFacts` (above). -/
 
-/-- `PoseidonSucceeds c` (assumption): Poseidon returns a value on canonical inputs.
-    True of `light-poseidon`, which fails only on inputs ≥ p. Enough for the program: where it
-    calls Poseidon (the Merkle append), the inputs are proved canonical, from the spec's
-    `canonicalInputs` (commitments), the invariant `WellFormed` (stored subtrees), and
-    `HashesAgree` (zero hashes, Poseidon outputs). SHA-256 always returns in the model. What a
-    returned value is: `HashesAgree`. -/
+/-- `PoseidonSucceeds c` (assumption): Poseidon returns a value on inputs that are field elements
+    (`toF?`). True of `light-poseidon`, which fails only on inputs ≥ p. SHA-256 always returns in
+    the model. What a returned value is: `HashesAgree`. -/
 structure PoseidonSucceeds (c : CodeModel.Crypto) : Prop where
-  /-- Poseidon returns a value on canonical inputs. -/
-  poseidon : ∀ a b, Canonical a → Canonical b → ∃ h, c.hasher.hash_pair a b = ok h
+  /-- Poseidon returns a value on inputs that are field elements. -/
+  poseidon : ∀ a b, (toF? a).isSome → (toF? b).isSome → ∃ h, c.hasher.hash_pair a b = ok h
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [CommMonoid GT] {s : CodeModel.AltBn128}

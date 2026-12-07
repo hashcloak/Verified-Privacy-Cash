@@ -219,8 +219,8 @@ class Groups where
   G1 : Type
   G2 : Type
   GT : Type
-  decodeG1 : Bytes → Option G1
-  decodeG2 : Bytes → Option G2
+  decodeG1? : Bytes → Option G1
+  decodeG2? : Bytes → Option G2
 variable [Groups]
 abbrev G1 : Type := Groups.G1
 abbrev G2 : Type := Groups.G2
@@ -251,10 +251,10 @@ structure ProofBytes where
   B: Bytes
   C: Bytes
 
-/-- The proof's three points, decoded (`Groups.decodeG1`, `Groups.decodeG2`); `none` if one
+/-- The proof's three points, decoded (`Groups.decodeG1?`, `Groups.decodeG2?`); `none` if one
     of them is not a point. -/
-def ProofBytes.decode (πb: ProofBytes) : Option Proof :=
-  match Groups.decodeG1 πb.A, Groups.decodeG2 πb.B, Groups.decodeG1 πb.C with
+def ProofBytes.decode? (πb: ProofBytes) : Option Proof :=
+  match Groups.decodeG1? πb.A, Groups.decodeG2? πb.B, Groups.decodeG1? πb.C with
   | some A, some B, some C => some ⟨A, B, C⟩
   | _, _, _ => none
 
@@ -566,11 +566,11 @@ def pubAmtConsistent (extAmt: ℤ) (f: ℕ) (pubAmt: F): Prop :=
   pubAmt = (extAmt: F) - f
 
 -- The Groth16 proof is valid for the deployed key and these public inputs. Two checks:
--- the proof's bytes decode to points (`Groups.decodeG1`, `decodeG2`; the wire format, NOT
+-- the proof's bytes decode to points (`Groups.decodeG1?`, `decodeG2?`; the wire format, NOT
 -- FROM THE DOCS), and the decoded points satisfy the Groth16 equation. Bytes that are not
 -- points are no proof at all, so decoding is part of validity, not a separate check.
 def proofValid (inputs: TxInputs): Prop :=
-  ∃ π, inputs.π.decode = some π ∧ Groth16.verify Deployment.vk π inputs.pubInputs
+  ∃ π, inputs.π.decode? = some π ∧ Groth16.verify Deployment.vk π inputs.pubInputs
 
 -- Each of the seven public inputs is sent as its canonical encoding: 32 bytes whose
 -- big-endian value is below `p` and is the field element the spec uses.

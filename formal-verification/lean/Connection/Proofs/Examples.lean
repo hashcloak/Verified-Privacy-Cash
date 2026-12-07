@@ -165,13 +165,14 @@ theorem examples_liveness_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
       (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness),
       LivenessCodeHypotheses toyD toyRent toyC s
-      ∧ toWorld toyD toyRent s = r.final
+      ∧ toWorld? toyD toyRent s = some r.final
       ∧ r.WitnessesFor wit
       ∧ ∀ payout feeAmount : ℕ,
         Spec.Goals.WithdrawalWay r.final.state.config 2 payout feeAmount →
-        ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
-          let inputs := toInputs tx
-          ReachesProgram toyD s tx.accounts tx.args.proof ∧ SameRent toyRent sysvarRent
+        ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ)
+          (inputs : Spec.TxInputs),
+          toInputs? tx = some inputs
+          ∧ ReachesProgram toyD s tx.accounts tx.args.proof ∧ SameRent toyRent sysvarRent
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend r wit inputs witness k
           ∧ Spec.LimitsNotHit r.final inputs
@@ -179,11 +180,20 @@ theorem examples_liveness_code_nonvacuous (h64 : Usize.max = 2 ^ 64 - 1) :
           ∧ witness.inAmt 0 + witness.inAmt 1 = ((2 : ℕ) : Spec.F)
           ∧ inputs.extAmt = -(payout : ℤ) ∧ inputs.f = feeAmount
           ∧ Accepts toyD s (tx.env sysvarRent) tx.instruction := by
-  obtain ⟨s, params, r, wit, reach, ns, laws, hashes, crypto, runtime, pdas, hi, rest⟩ :=
+  obtain ⟨s, params, r, wit, reach, ns, laws, hashes, crypto, runtime, pdas, hi, hfin, hwit, hway⟩ :=
     toy_G3_code_nonvacuous h64
-  exact ⟨s, params, r, wit,
+  have ⟨_, _, hgen, hrun⟩ := reach
+  have wf := wf_reachable hgen hrun ns hashes
+  refine ⟨s, params, r, wit,
     { notSystem := ns, laws := laws, hashes := hashes, crypto := crypto, runtime := runtime,
-      pdas := pdas, reachable := reach, initialized := hi }, rest⟩
+      pdas := pdas, reachable := reach, initialized := hi },
+    by rw [toWorld?_of_initialized toyRent wf hi, hfin], hwit, fun payout feeAmount hw => ?_⟩
+  obtain ⟨tx, sr, witness, k, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hacc⟩ :=
+    hway payout feeAmount hw
+  obtain ⟨s', em, hst⟩ := hacc
+  obtain ⟨-, hcan⟩ := transact_maps wf hst
+  exact ⟨tx, sr, witness, k, toInputs tx, toInputs?_of_canonical tx hcan, h1, h2, h3, h4, h5, h6,
+    h7, h8, h9, h10, ⟨s', em, hst⟩⟩
 
 end
 

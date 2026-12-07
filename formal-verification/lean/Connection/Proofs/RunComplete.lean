@@ -16,14 +16,14 @@ namespace Connection
 
 /-! ## Spec transactions as code transactions -/
 
-/-- `bytesToArray n bs`: `toArray n bs`, or the all-zero array if `bs` does not have exactly `n`
+/-- `bytesToArray n bs`: `toArray? n bs`, or the all-zero array if `bs` does not have exactly `n`
     bytes. -/
 def bytesToArray (n : Usize) (bs : Spec.Bytes) : Std.Array U8 n :=
-  (toArray n bs).getD (Std.Array.repeat n 0#u8)
+  (toArray? n bs).getD (Std.Array.repeat n 0#u8)
 
-/-- `fromSpecProofOrZero inputs`: `fromSpecProof inputs` with all-zero arrays for bytes of the
-    wrong length, so that every spec transaction gives a code proof. Equal to `fromSpecProof`
-    under the spec's preconditions (`fromSpecProof_eq_some`). -/
+/-- `fromSpecProofOrZero inputs`: `fromSpecProof? inputs` with all-zero arrays for bytes of the
+    wrong length, so that every spec transaction gives a code proof. Equal to `fromSpecProof?`
+    under the spec's preconditions (`fromSpecProof?_eq_some`). -/
 def fromSpecProofOrZero (inputs : Spec.TxInputs) : CodeModel.Proof where
   proof_a := bytesToArray 64#usize inputs.π.A
   proof_b := bytesToArray 128#usize inputs.π.B
@@ -673,16 +673,16 @@ namespace Connection
 
 /-! ## Spec transactions are code transactions -/
 
-theorem toArray_some_length {n : Usize} {bs : Spec.Bytes} {arr : Std.Array U8 n}
-    (h : toArray n bs = some arr) : bs.length = n.val := by
-  unfold toArray at h
+theorem toArray?_some_length {n : Usize} {bs : Spec.Bytes} {arr : Std.Array U8 n}
+    (h : toArray? n bs = some arr) : bs.length = n.val := by
+  unfold toArray? at h
   split at h
   · assumption
   · cases h
 
 theorem toBytes_bytesToArray {n : Usize} {bs : Spec.Bytes} (h : bs.length = n.val) :
     toBytes (bytesToArray n bs).val = bs := by
-  unfold bytesToArray toArray
+  unfold bytesToArray toArray?
   rw [dif_pos h]
   simp [toBytes, List.map_map, Function.comp_def]
 
@@ -809,44 +809,44 @@ omit [Spec.PoseidonHashes] [Spec.Sha] [Module Spec.F G1] [Inhabited G2] in
 /-- The proof bytes of a valid spec proof have the points' lengths. -/
 theorem proofBytes_lengths {d : Deployment} (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT)
     (πb : Spec.Groth16.ProofBytes) (π : @Spec.Groth16.Proof (syscallGroups C))
-    (h : @Spec.Groth16.ProofBytes.decode (syscallGroups C) πb = some π) :
+    (h : @Spec.Groth16.ProofBytes.decode? (syscallGroups C) πb = some π) :
     πb.A.length = 64 ∧ πb.B.length = 128 ∧ πb.C.length = 64 := by
-  unfold Spec.Groth16.ProofBytes.decode at h
+  unfold Spec.Groth16.ProofBytes.decode? at h
   split at h
   · rename_i A B Cp hA hB hC
-    have hA' : (toArray 64#usize πb.A).bind C.decodeG1 = some A := hA
-    have hB' : (toArray 128#usize πb.B).bind C.decodeG2 = some B := hB
-    have hC' : (toArray 64#usize πb.C).bind C.decodeG1 = some Cp := hC
+    have hA' : (toArray? 64#usize πb.A).bind C.decodeG1 = some A := hA
+    have hB' : (toArray? 128#usize πb.B).bind C.decodeG2 = some B := hB
+    have hC' : (toArray? 64#usize πb.C).bind C.decodeG1 = some Cp := hC
     obtain ⟨x, hx, -⟩ := Option.bind_eq_some_iff.mp hA'
     obtain ⟨y, hy, -⟩ := Option.bind_eq_some_iff.mp hB'
     obtain ⟨z, hz, -⟩ := Option.bind_eq_some_iff.mp hC'
-    exact ⟨toArray_some_length hx, toArray_some_length hy, toArray_some_length hz⟩
+    exact ⟨toArray?_some_length hx, toArray?_some_length hy, toArray?_some_length hz⟩
   · cases h
 
 omit [Spec.PoseidonHashes] [Spec.Sha] in
 /-- Bytes of the right length convert. -/
-theorem toArray_of_length {n : Usize} {bs : Spec.Bytes} (h : bs.length = n.val) :
-    toArray n bs = some (bytesToArray n bs) := by
-  obtain ⟨a, ha⟩ : ∃ a, toArray n bs = some a := by
-    unfold toArray; rw [dif_pos h]; exact ⟨_, rfl⟩
+theorem toArray?_of_length {n : Usize} {bs : Spec.Bytes} (h : bs.length = n.val) :
+    toArray? n bs = some (bytesToArray n bs) := by
+  obtain ⟨a, ha⟩ : ∃ a, toArray? n bs = some a := by
+    unfold toArray?; rw [dif_pos h]; exact ⟨_, rfl⟩
   simp [bytesToArray, ha]
 
 omit [Spec.PoseidonHashes] in
-/-- Under the spec's preconditions, `fromSpecProof` gives a proof: `fromSpecProofOrZero`. -/
-theorem fromSpecProof_eq_some {d : Deployment} (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT)
+/-- Under the spec's preconditions, `fromSpecProof?` gives a proof: `fromSpecProofOrZero`. -/
+theorem fromSpecProof?_eq_some {d : Deployment} (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT)
     {inputs : Spec.TxInputs} {w : Spec.World}
     (hpre : withSyscallSpec C in Spec.transactPreconditions inputs w) :
-    fromSpecProof inputs = some (fromSpecProofOrZero inputs) := by
+    fromSpecProof? inputs = some (fromSpecProofOrZero inputs) := by
   withSyscallSpec C
   obtain ⟨π, hdec, -⟩ := hpre.validZKP
   obtain ⟨lA, lB, lC⟩ := proofBytes_lengths C _ π hdec
   have hl : ∀ i, (inputs.pubInputBytes i).length = (32#usize : Usize).val :=
     fun i => (hpre.canonicalInputs i).1
-  simp only [fromSpecProof, toArray_of_length (n := 64#usize) lA, toArray_of_length (n := 128#usize) lB,
-    toArray_of_length (n := 64#usize) lC,
-    toArray_of_length (hl 0), toArray_of_length (hl 1), toArray_of_length (hl 2),
-    toArray_of_length (hl 3), toArray_of_length (hl 4), toArray_of_length (hl 5),
-    toArray_of_length (hl 6), Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+  simp only [fromSpecProof?, toArray?_of_length (n := 64#usize) lA, toArray?_of_length (n := 128#usize) lB,
+    toArray?_of_length (n := 64#usize) lC,
+    toArray?_of_length (hl 0), toArray?_of_length (hl 1), toArray?_of_length (hl 2),
+    toArray?_of_length (hl 3), toArray?_of_length (hl 4), toArray?_of_length (hl 5),
+    toArray?_of_length (hl 6), Option.bind_eq_bind, Option.bind_some, Option.pure_def]
   rfl
 
 /-- **One spec transaction inside a run.** From a tidy state a code run from genesis reached,
@@ -913,13 +913,6 @@ end Connection
 namespace Connection
 
 /-! ## Code runs and views, piece by piece -/
-
-theorem CodeRun.append {d : Deployment} {s s' s'' : State} {steps₁ steps₂ : List RunStep}
-    (h₁ : CodeRun d s steps₁ s') (h₂ : CodeRun d s' steps₂ s'') :
-    CodeRun d s (steps₁ ++ steps₂) s'' := by
-  induction h₁ with
-  | nil => exact h₂
-  | cons he _ ih => exact .cons he (ih h₂)
 
 /-- A single program step as a `CodeRun`. -/
 theorem CodeRun.single {d : Deployment} {s s' : State} {tx : TxEnv} {ix : Instruction}
@@ -1205,7 +1198,7 @@ theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.Ini
     (hashes : HashesAgree d) (crypto : CryptoSucceeds d.crypto C) (runtime : RuntimeFacts rent)
     (r : SpecRun C params) (dep : params.deploymentData = toDeploymentData d rent)
     (notL1 : ∀ tx ∈ r.txs, tx.extAmt ≠ 0) (notA0 : ∀ tx ∈ r.txs, tx.π.A ≠ List.replicate 64 0)
-    (hc : ¬ AddressCollision d {proof | ∃ tx ∈ r.txs, fromSpecProof tx = some proof}) :
+    (hc : ¬ AddressCollision d {proof | ∃ tx ∈ r.txs, fromSpecProof? tx = some proof}) :
     withSyscallSpec C in
     ∃ (s₀ : State) (steps : List RunStep) (sₙ : State) (preInit : List RunStep) (init : RunStep)
        (run : List RunStep),
@@ -1214,37 +1207,53 @@ theorem run_complete_of {d : Deployment} {rent : Nat → U64} {params : Spec.Ini
        ∧ (∀ step ∈ preInit, step.event = .env)
        ∧ InitializeStarts d rent init params
        ∧ let split := splitAtTransacts run
-         r.txs = split.specTxs
-         ∧ (∀ j ≤ r.txs.length, r.ws j = split.specWorlds d rent params j)
-         ∧ (∀ j < r.txs.length, r.updatedValues j = split.specUpdatedValues d rent params j)
-         ∧ (∀ t ∈ split.transacts,
-              Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
-         ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts) := by
+         split.specTxs? = some r.txs
+         ∧ (∀ j ≤ r.txs.length, split.specWorlds? d rent params j = some (r.ws j))
+         ∧ (∀ j < r.txs.length,
+             split.specUpdatedValues? d rent params j = some (r.updatedValues j))
+         ∧ (∀ t ∈ split.transacts, TransactHolds d rent t.tx t.before t.after)
+         ∧ (∀ step ∈ split.others, step.AllowedBetweenTransacts d rent) := by
   withSyscallSpec C
   obtain ⟨s₀, steps, s, hgen, hp, hmap, htxs, hws, huv, hinitd⟩ := run_complete_pf hpid C laws hashes
     crypto runtime
     (singleton_pdas_distinct_of _ _ _ (distinct_of_noCollision (fun h => hc (Or.inl h))))
     params r dep (fun _ hj => notL1 _ (List.getElem_mem hj)) (fun _ hj => notA0 _ (List.getElem_mem hj))
     (fun _ hj h => hc (by
-      have heq := fromSpecProof_eq_some C (r.step _ hj).1
+      have heq := fromSpecProof?_eq_some C (r.step _ hj).1
       rcases h with h | ⟨p, rfl, h⟩
       exacts [Or.inl h, Or.inr ⟨_, ⟨_, List.getElem_mem hj, heq⟩, h⟩]))
   obtain ⟨preInit, init, run, hs, hpre, hinit, -⟩ := hmap.split
   obtain ⟨hT, hW, hU, hBA⟩ := walkData_eq (d := d) (rent := rent) (params := params) s hs hpre hinit
   have htx : r.txs = (splitAtTransacts run).specTxs := htxs.trans hT
-  -- every step after `initialize` other than a `transact` instruction is allowed: right after
-  -- `initialize` the state is well-formed and initialized
-  have hall : ∀ x ∈ run, x.asTransact? = none → (toMappedStep d rent x).AllowedBetweenTransacts := by
-    rw [hs] at hp
-    obtain ⟨hpref, hev, hrest⟩ := CodeRun.split hp
-    have hupto : CodeRun d s₀ (preInit ++ [init]) init.after := hpref.append (.cons hev (.nil _))
-    exact others_allowed hpid hashes hrest (wf_reachable hgen hupto.toRun hpid hashes)
-      (hinitd init (by rw [hs]; simp) hinit)
+  -- right after `initialize` the state is well-formed and initialized, so every map succeeds
+  -- and every step other than a `transact` instruction is allowed
+  have hp' := hp
+  rw [hs] at hp'
+  obtain ⟨hpref, hev, hrest⟩ := CodeRun.split hp'
+  have hupto : CodeRun d s₀ (preInit ++ [init]) init.after := hpref.append (.cons hev (.nil _))
+  have wfi := wf_reachable hgen hupto.toRun hpid hashes
+  have hii := hinitd init (by rw [hs]; simp) hinit
+  have hall := others_allowed (rent := rent) hpid hashes hrest wfi hii
+  obtain ⟨hTm, hOm, hAm⟩ := run_maps rent hpid hashes hrest wfi hii
   have hcorrect := splitAtTransacts_correct_of run
-  refine ⟨s₀, steps, s, preInit, init, run, hgen, hp, hs, hpre, hmap.initializeStarts hs hinit,
-    htx, fun j hj => (hws j hj).trans (hW j (htx ▸ hj)),
-    fun j hj => (huv j hj).trans (hU j (htx ▸ hj)), fun t ht => ?_,
-    fun x hx => hall x (hcorrect.1 ▸ SplitRun.mem_join_of_mem_others hx) (hcorrect.2 x hx)⟩
+  refine ⟨s₀, steps, s, preInit, init, run, hgen, hp, hs, hpre,
+    hmap.initializeStarts hs hinit (toWorld?_of_initialized rent wfi hii),
+    by rw [SplitRun.specTxs?_of (fun t ht => (hTm t ht).1), htx],
+    fun j hj => by
+      rw [SplitRun.specWorlds?_of params (fun t ht => (hTm t ht).2.2) j,
+        (hws j hj).trans (hW j (htx ▸ hj))],
+    fun j hj => by
+      rw [SplitRun.specUpdatedValues?_of params
+        (fun seg hseg => ⟨(hTm seg.transact (List.mem_map_of_mem hseg)).2.1, hAm seg hseg⟩)
+        (fun t ht => (hTm t ht).2.2) j, (huv j hj).trans (hU j (htx ▸ hj))],
+    fun t ht => ?_,
+    fun x hx => by
+      unfold RunStep.AllowedBetweenTransacts
+      rw [hOm x hx]
+      exact hall x (hcorrect.1 ▸ SplitRun.mem_join_of_mem_others hx) (hcorrect.2 x hx)⟩
+  obtain ⟨hT1, hT2, hT3⟩ := hTm t ht
+  unfold TransactHolds HoldsMapped
+  rw [hT1, hT2, hT3]
   -- the segment's `transact` instruction: the spec run's transaction `j` is its square
   obtain ⟨seg, hseg, rfl⟩ := List.mem_map.mp ht
   obtain ⟨j, hjc⟩ := List.mem_iff_getElem?.mp hseg

@@ -13,8 +13,8 @@ not for review.
 
 ## What we show: the code is sound and complete with respect to the spec
 
-`toWorld` maps a chain state to a spec world (it forgets what the spec does not model, e.g.
-rent). The code's `step` on a `transact` instruction and the spec's `transact` must then agree:
+`toWorld?` maps a chain state to a spec world, leaving out what the spec does not model (e.g.
+rent; on `?`, see "Reading the theorems"). The code's `step` on a `transact` instruction and the spec's `transact` must then agree:
 
     chain state s ── step (transact instruction) ──▶ s'
          │                                           │
@@ -23,7 +23,7 @@ rent). The code's `step` on a `transact` instruction and the spec's `transact` m
     spec world  w ──────────── spec's transact ────▶ w'
 
 - **Soundness (code ⟹ spec):** whenever `step` accepts a `transact` instruction, the spec's
-  `transact` holds between `toWorld s` and `toWorld s'` (all preconditions, exact effects).
+  `transact` holds between the worlds of `s` and `s'` (all preconditions, exact effects).
   `transact_sound`. Over runs, every code run is checked step by step (1a at every `transact`
   instruction, the spec's rule for every other step) and, mapped field by field into a
   `Spec.Run`, is a spec run: `run_sound`.
@@ -32,20 +32,22 @@ rent). The code's `step` on a `transact` instruction and the spec's `transact` m
   `transact_complete_except_L1_A0`; over runs, every spec run is the image of a code run under
   the same map, checked step by step as in 1b: `run_complete_except_L1_A0`.
 
-**How this finds errors.** Each direction catches one kind of bug. Soundness fails if the code
-accepts what the spec forbids (a missing check: double spends, stolen funds). Completeness
-fails if the code rejects what the spec allows (an extra check: stuck funds, blocked users).
-Where the code and the spec differ, the theorem that should hold fails, and `Findings.lean`
-proves so with a counterexample.
-
-**Why two sets of theorems.** The directions need different hypotheses: completeness needs more
-(e.g. the right accounts listed, the crypto returning values) and excludes findings L1 and A0.
-One theorem would carry both sets, and soundness would then hold only under completeness's
-hypotheses and exclusions. Kept apart, soundness holds for every `transact` instruction the code
-accepts.
+**How this finds errors, and why two sets of theorems.** Soundness fails if the code accepts what
+the spec forbids (a missing check: double spends, stolen funds); completeness fails if it rejects
+what the spec allows (an extra check: stuck funds, blocked users). `Findings.lean` proves each
+such failure with a counterexample. The two directions are separate theorems because
+completeness needs more hypotheses and excludes findings L1 and A0; kept apart, soundness holds
+for every `transact` instruction the code accepts.
 
 ### Reading the theorems
 
+- **Maps ending in `?`** (`toWorld?`, `toInputs?`, …; `Mapping.lean`) can fail: they return
+  `none` when a code value has no spec counterpart. That is the case for 32 bytes whose number is
+  p or more (the spec's field elements are below p), a tree root index of 100 or more (the spec
+  keeps 100 roots), and a chain state without the program's tree or config (a spec world has
+  both). Each theorem claims that the maps it uses return a value (`= some …`, or through
+  `TransactHolds`, `HoldsMapped`, `RunStep.AllowedBetweenTransacts`), so code that produced such a
+  value would make the theorem fail.
 - **Breaks:** collision resistance of derived addresses is not assumed: theorems end in "… or
   an address collision occurs" (`AddressCollision.lean`).
 - **Inputs** (marked `[input]` in each theorem; the theorems hold for all of them):
@@ -105,16 +107,16 @@ include notSystem laws hashes
 
 /-! ## The soundness theorems
 
-§1a for one `transact` instruction; §1b for code runs, with §1a at each of their `transact`
-instructions. -/
+If the Code Model's `step` accepts a `transact` instruction, the spec allows its spec transaction,
+with the same result; likewise for runs. -/
 
 /-! ### 1a. Soundness of the `transact` instruction: what the code accepts, the spec allows -/
 
 /-- **Every `transact` instruction the code accepts satisfies the spec's `transact`.** If a code
     run from genesis reaches `oldState` and `step` then accepts a `transact` instruction, with new
-    chain state `newState`, the spec's `transact` holds for the mapped spec transaction
-    (`toInputs`) between `toWorld oldState` and `toWorld newState`: every precondition, the proof
-    check included, and exactly the spec's effects. Or an address collision occurs
+    chain state `newState`, the instruction and both chain states map into the spec, and the
+    spec's `transact` holds between them (`TransactHolds`): every precondition, the proof check
+    included, and exactly the spec's effects. Or an address collision occurs
     (`AddressCollision`). -/
 theorem transact_sound
     {tx : TransactTx}                                      -- [input] the `transact` instruction as sent: signers, accounts, data
@@ -132,7 +134,7 @@ theorem transact_sound
     withSyscallSpec C in
     TransactSound d rent tx sysvarRent oldState            -- 1a's claim: if `step` accepts, with new state
                                                            --   `newState`, the spec's `transact` holds from
-                                                           --   `toWorld oldState` to `toWorld newState`
+                                                           --   `oldState` to `newState`, all mapped
       ∨ AddressCollision d {tx.args.proof} :=              -- or a break: an address collision
   transact_sound_of notSystem C laws hashes rentPositive txAssumptions sameRent reachable
 
@@ -201,15 +203,14 @@ theorem run_sound
          ∧ let split := splitAtTransacts run
            -- (i) its spec transactions `txs`, worlds `ws` and changes between spec transactions
            --     `updatedValues` are the spec run's;
-           specRun.txs = split.specTxs
-           ∧ specRun.ws = split.specWorlds d rent params
-           ∧ specRun.updatedValues = split.specUpdatedValues d rent params
+           split.specTxs? = some specRun.txs
+           ∧ (∀ j, split.specWorlds? d rent params j = some (specRun.ws j))
+           ∧ (∀ j, split.specUpdatedValues? d rent params j = some (specRun.updatedValues j))
            -- (ii) the spec run's `step`: every `transact` instruction satisfies the spec's
            --      `transact`;
-           ∧ (∀ t ∈ split.transacts,
-                Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
+           ∧ (∀ t ∈ split.transacts, TransactHolds d rent t.tx t.before t.after)
            -- (iii) the spec run's `allowed`: every other step is allowed.
-           ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts))
+           ∧ (∀ step ∈ split.others, step.AllowedBetweenTransacts d rent))
     -- or an address collision occurred.
     ∨ AddressCollision d (proofsIn steps) :=
   run_sound_of notSystem C laws hashes everyTxAssumptions sameRent genesis codeRun
@@ -239,10 +240,10 @@ with the spec's result; likewise for runs. It fails exactly for findings L1 and 
     the spec's result, except for findings L1 and A0.** Suppose that
     - a code run from genesis reached `oldState` and initialized the program,
     - `tx` lists the right accounts (`AccountsListed`), and
-    - the spec allows the spec transaction `toInputs tx` in `toWorld oldState` (`SpecAllows`).
+    - `tx` and `oldState` map into the spec, and the spec allows the spec transaction in that
+      world (`SpecAllows`).
     Then the Code Model's `step` accepts `tx` in `oldState`, and its new chain state `newState`
-    maps to the spec's world after the spec transaction (`TransactComplete`:
-    `toWorld newState = Spec.transactEffects (toInputs tx) (toWorld oldState)`). Or an address
+    maps to the spec's world after the spec transaction (`TransactComplete`). Or an address
     collision occurs (`AddressCollision`). Excluded, as it fails there:
     - **L1:** a zero external amount (an internal transfer);
     - **A0:** `proof_a` is the 64 zero bytes. -/
@@ -330,18 +331,17 @@ theorem run_complete_except_L1_A0
          -- (i) its spec transactions `txs` are the spec run's, and so are its worlds `ws` and
          --     changes between spec transactions `updatedValues`, up to the last spec
          --     transaction;
-         specRun.txs = split.specTxs
-         ∧ (∀ j ≤ specRun.txs.length, specRun.ws j = split.specWorlds d rent params j)
+         split.specTxs? = some specRun.txs
+         ∧ (∀ j ≤ specRun.txs.length, split.specWorlds? d rent params j = some (specRun.ws j))
          ∧ (∀ j < specRun.txs.length,
-             specRun.updatedValues j = split.specUpdatedValues d rent params j)
+             split.specUpdatedValues? d rent params j = some (specRun.updatedValues j))
          -- (ii) the spec run's `step`: every `transact` instruction satisfies the spec's
          --      `transact`;
-         ∧ (∀ t ∈ split.transacts,
-              Spec.transact (toInputs t.tx) (toWorld d rent t.before) (toWorld d rent t.after))
+         ∧ (∀ t ∈ split.transacts, TransactHolds d rent t.tx t.before t.after)
          -- (iii) the spec run's `allowed`: every other step is allowed.
-         ∧ (∀ step ∈ split.others, (toMappedStep d rent step).AllowedBetweenTransacts))
+         ∧ (∀ step ∈ split.others, step.AllowedBetweenTransacts d rent))
     -- or an address collision occurred.
-    ∨ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof tx = some proof} :=
+    ∨ AddressCollision d {proof | ∃ tx ∈ specRun.txs, fromSpecProof? tx = some proof} :=
   or_collision
     (run_complete_of notSystem C laws hashes crypto runtime specRun deployment notL1 notA0)
 

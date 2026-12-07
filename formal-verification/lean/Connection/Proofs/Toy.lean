@@ -193,11 +193,10 @@ theorem spec_Z (i : ℕ) : Spec.Z i = if i = 0 then 0 else 1 := by
 
 theorem toyHashesAgree : HashesAgree toyD where
   poseidon := by
-    intro a b h _ _ hh
+    intro a b h _ _ _ _ hh
     obtain rfl := (Result.ok_injective hh).symm
-    refine ⟨canonical_one32, ?_⟩
-    rw [toF_one32]; rfl
-  zeroBytes := ⟨toyZ, rfl, fun i hi => ⟨toyZ_canonical i hi, by
+    exact (toF?_eq_some_iff _ _).mpr ⟨canonical_one32, by rw [toF_one32]; rfl⟩
+  zeroBytes := ⟨toyZ, rfl, fun i hi => (toF?_eq_some_iff _ _).mpr ⟨toyZ_canonical i hi, by
     rw [spec_Z]
     cases i with
     | zero => rw [toyZ_zero, toF_zeros32]; rfl

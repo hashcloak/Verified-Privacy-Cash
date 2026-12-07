@@ -99,35 +99,78 @@ include reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer same
 
 theorem same_payout_pf :
     withSyscallSpec C in
-    let inputs := toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩
-    ∀ (T : Spec.TxInputs), Spec.Goals.ExtDataWellFormed T → T.pubInputs = inputs.pubInputs →
-      Spec.Goals.SamePayout T inputs :=
+    HoldsMapped d rent ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩ s s' fun inputs _ _ =>
+      ∀ (T : Spec.TxInputs), Spec.Goals.ExtDataWellFormed T → T.pubInputs = inputs.pubInputs →
+        Spec.Goals.SamePayout T inputs :=
   withSyscallSpec C in
-  fun T hT hSame => Spec.Goals.same_public_inputs_same_external_data T hT _ _ _ hSame
+  holdsMapped_of hpid hashes reachable hstep fun T hT hSame => Spec.Goals.same_public_inputs_same_external_data T hT _ _ _ hSame
     (transact_sound_pf reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer
       sameRent)
 
 theorem only_signers_pay_pf :
     withSyscallSpec C in
-    let inputs := toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩
-    Spec.Goals.OnlySignersPay inputs (toWorld d rent s)
-      (toWorld d rent s') :=
+    HoldsMapped d rent ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩ s s'
+      Spec.Goals.OnlySignersPay :=
   withSyscallSpec C in
-  Spec.Goals.only_signers_pay _ _ _
+  holdsMapped_of hpid hashes reachable hstep <| Spec.Goals.only_signers_pay _ _ _
     (transact_sound_pf reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer
       sameRent)
 
 theorem exact_payouts_pf :
     withSyscallSpec C in
-    let inputs := toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩
-    Spec.Goals.ExactPayouts inputs (toWorld d rent s)
-      (toWorld d rent s') :=
+    HoldsMapped d rent ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩ s s'
+      Spec.Goals.ExactPayouts :=
   withSyscallSpec C in
-  Spec.Goals.exact_payouts _ _ _
+  holdsMapped_of hpid hashes reachable hstep <| Spec.Goals.exact_payouts _ _ _
     (transact_sound_pf reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer
       sameRent)
 
 end
+
+/-- A `transact` instruction, rebuilt from the event of its step, is itself. -/
+theorem TransactTx.eta_env (tx : TransactTx) (r : Option (Nat → U64)) :
+    (⟨⟨(tx.env r).signers⟩, tx.accounts, ⟨tx.args.proof, tx.args.extAmount, tx.args.fee,
+      tx.args.encryptedOutput1, tx.args.encryptedOutput2⟩⟩ : TransactTx) = tx := rfl
+
+section
+variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
+  [CommGroup GT] [Spec.PoseidonHashes] [Spec.Sha]
+variable {d : Deployment} {rent : Nat → U64} {s s' : State} {tx : TransactTx}
+  {sysvarRent : Option (Nat → U64)} {events : List CommitmentData}
+  (reachable : Reachable d s) (hpid : d.programId ≠ systemProgram)
+  (hstep : Run d s [.program (tx.env sysvarRent) tx.instruction events] s')
+  (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
+  (hashes : HashesAgree d) (txAssumptions : TransactAssumptions d tx.ctx tx.args.proof)
+  (newAddressesDiffer : NewNullifierAddressesDiffer d tx.args.proof)
+  (sameRent : SameRent rent sysvarRent)
+include reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer sameRent
+
+/-- `same_payout_pf` for a `transact` instruction as sent. -/
+theorem same_payout_code_pf :
+    withSyscallSpec C in
+    HoldsMapped d rent tx s s' fun inputs _ _ =>
+      ∀ (T : Spec.TxInputs), Spec.Goals.ExtDataWellFormed T → T.pubInputs = inputs.pubInputs →
+        Spec.Goals.SamePayout T inputs := by
+  have h := same_payout_pf reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer
+    sameRent
+  rwa [TransactTx.eta_env] at h
+
+/-- `only_signers_pay_pf` for a `transact` instruction as sent. -/
+theorem only_signers_pay_code_pf :
+    withSyscallSpec C in HoldsMapped d rent tx s s' Spec.Goals.OnlySignersPay := by
+  have h := only_signers_pay_pf reachable hpid hstep C laws hashes txAssumptions
+    newAddressesDiffer sameRent
+  rwa [TransactTx.eta_env] at h
+
+/-- `exact_payouts_pf` for a `transact` instruction as sent. -/
+theorem exact_payouts_code_pf :
+    withSyscallSpec C in HoldsMapped d rent tx s s' Spec.Goals.ExactPayouts := by
+  have h := exact_payouts_pf reachable hpid hstep C laws hashes txAssumptions newAddressesDiffer
+    sameRent
+  rwa [TransactTx.eta_env] at h
+
+end
+
 
 /-! ## Liveness: G3a and G3b -/
 
@@ -146,17 +189,19 @@ theorem honest_spend_is_accepted_pf
     (reach : ReachesProgram d s tx.accounts tx.args.proof) (sameRent : SameRent rent sysvarRent)
     (notL1 : tx.args.extAmount.val ≠ 0) (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) :
     withSyscallSpec C in
-    let inputs := toInputs tx
+    ∀ (inputs : Spec.TxInputs), toInputs? tx = some inputs →
     ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (witness : Spec.Witness) (k : ℕ),
-      toWorld d rent s = r.final →
+      toWorld? d rent s = some r.final →
       r.WitnessesFor wit →
       Spec.HonestSpend r wit inputs witness k →
       Spec.LimitsNotHit r.final inputs →
       Accepts d s (tx.env sysvarRent) tx.instruction
         ∨ Spec.SpendBlockedByBreak r wit inputs witness k ∨ AddressCollision d {tx.args.proof} :=
   withSyscallSpec C in
-  fun params r wit witness k hfinal hwit hH hL => by
+  fun inputs hin params r wit witness k hfinal hwit hH hL => by
+    obtain rfl := toInputs?_eq_some hin
+    have hfinal : toWorld d rent s = r.final := (toWorld?_eq_some hfinal).symm
     by_cases hc : AddressCollision d {tx.args.proof}
     · exact Or.inr (Or.inr hc)
     exact ((Spec.Goals.honest_spend_is_accepted params r wit hwit _ witness k hH hL).imp_left
@@ -169,7 +214,7 @@ theorem admins_cannot_lock_withdrawals_pf
     withSyscallSpec C in
     ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (spentAmt : ℕ),
-      toWorld d rent s = r.final →
+      toWorld? d rent s = some r.final →
       r.WitnessesFor wit →
       2 ≤ spentAmt →
       ∃ payout feeAmount : ℕ,
@@ -179,7 +224,7 @@ theorem admins_cannot_lock_withdrawals_pf
           ReachesProgram d s tx.accounts tx.args.proof →
           SameRent rent sysvarRent →
           tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 →
-          let inputs := toInputs tx
+          ∀ inputs, toInputs? tx = some inputs →
           Spec.HonestSpend r wit inputs witness k →
           witness.inAmt 0 + witness.inAmt 1 = (spentAmt : Spec.F) →
           inputs.extAmt = -(payout : ℤ) → inputs.f = feeAmount →
@@ -190,9 +235,11 @@ theorem admins_cannot_lock_withdrawals_pf
             ∨ Spec.SpendBlockedByBreak r wit inputs witness k ∨ AddressCollision d {tx.args.proof} :=
   withSyscallSpec C in
   fun params r wit spentAmt hfinal hwit hSpentAmt =>
+    have hfinal : toWorld d rent s = r.final := (toWorld?_eq_some hfinal).symm
     let ⟨payout, feeAmount, hway, hhalf, haccept⟩ :=
       Spec.Goals.admins_cannot_lock_withdrawals params r wit hwit spentAmt hSpentAmt
-    ⟨payout, feeAmount, hway, hhalf, fun tx _ witness k reach sameRent notA0 hH hV hA hF hW hR hB => by
+    ⟨payout, feeAmount, hway, hhalf, fun tx _ witness k reach sameRent notA0 inputs hin hH hV hA hF hW hR hB => by
+      obtain rfl := toInputs?_eq_some hin
       by_cases hc : AddressCollision d {tx.args.proof}
       · exact Or.inr (Or.inr hc)
       exact ((haccept _ witness k hH hV hA hF hW hR hB).imp_left

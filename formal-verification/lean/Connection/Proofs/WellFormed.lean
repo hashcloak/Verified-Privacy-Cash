@@ -240,10 +240,10 @@ theorem wf_transact {d : Deployment} {s s' : State} {tx : TxEnv}
     simpa [publicInputs] using hcan 6 (by decide)
   have hsub0 := wf.storedSubtrees _ _ hvalid.treeAccount.1
   have hsub1 := append_subtrees_canonical _ hpc z hzb hzc' _ _ _ _ hshape hsub0 hcanC0 hap1
-  have hroots' : ∀ j : Fin 100, Canonical tree'.root_history.val[j.val]! :=
+  have hroots' : Canonical tree'.root ∧ ∀ j : Fin 100, Canonical tree'.root_history.val[j.val]! :=
     append_history_canonical _ hpc z hzb hzc' _ _ _ _ hsh1
       (append_history_canonical _ hpc z hzb hzc' _ _ _ _ hshape
-        (wf.storedRoots _ _ hvalid.treeAccount.1) hsub0 hcanC0 hap1)
+        (wf.storedRoots _ _ hvalid.treeAccount.1).2 hsub0 hcanC0 hap1).2
       hsub1 hcanC1 hap2
   have hsubs' : ∀ j : Fin 26, Canonical tree'.subtrees.val[j.val]! :=
     append_subtrees_canonical _ hpc z hzb hzc' _ _ _ _ hsh1 hsub1 hcanC1 hap2
@@ -320,15 +320,16 @@ theorem wf_transact {d : Deployment} {s s' : State} {tx : TxEnv}
     exact wf.nullifiers k b ⟨e1 ▸ ho, e2 ▸ hd⟩
 
 omit [Spec.PoseidonHashes] [Spec.Sha] in
-/-- `init_tree` stores the zero hash of height 26 in slot 0 and keeps the other slots: if the
-    zero hashes and the old slots are canonical, so are the new slots. -/
+/-- `init_tree` stores the zero hash of height 26 in slot 0 and keeps the other slots, and makes
+    it the root: if the zero hashes and the old slots are canonical, so are the root and the new
+    slots. -/
 theorem initTree_history {H : zkcash_core.merkle_tree.Hasher Unit}
     {t0 t : zkcash_core.merkle_tree.MerkleTreeAccount} {auth : Pubkey} {b : U8} {m : U64}
     {r : core.result.Result Unit zkcash_core.error.ErrorCode}
     (hzc : ∃ z, H.zero_bytes = ok z ∧ ∀ i, i ≤ 26 → Canonical (z.val[i]!))
     (ht0 : ∀ j : Fin 100, Canonical t0.root_history.val[j.val]!)
     (h : zkcash_core.admin.init_tree H t0 auth b m = ok (r, t)) :
-    ∀ j : Fin 100, Canonical t.root_history.val[j.val]! := by
+    Canonical t.root ∧ ∀ j : Fin 100, Canonical t.root_history.val[j.val]! := by
   obtain ⟨z, hzb, hzc⟩ := hzc
   unfold zkcash_core.admin.init_tree zkcash_core.merkle_tree.initialize at h
   obtain ⟨hgt, hhgt, h⟩ := bindOk h
@@ -354,7 +355,7 @@ theorem initTree_history {H : zkcash_core.merkle_tree.Hasher Unit}
   obtain ⟨a1', ha1', ha1v⟩ := (WP.spec_equiv_exists _ _).mp
     (Std.Array.update_spec t0.root_history 0#usize ir' (by simp))
   rw [ha1'] at ha1; obtain rfl := Result.ok_injective ha1
-  intro j
+  refine ⟨hirc, fun j => ?_⟩
   show Canonical a1'.val[j.val]!
   rw [ha1v]
   have hlen : t0.root_history.val.length = 100 := by simp
@@ -422,7 +423,8 @@ theorem adminInitialize_ok {H : zkcash_core.merkle_tree.Hasher Unit}
     (hs0 : ∀ j : Fin 26, Canonical t0.subtrees.val[j.val]!)
     (h : zkcash_core.admin.initialize H t0 tk0 c0 auth b1 b2 b3 = ok (.Ok (), t, tk, c)) :
     TreeShape t ∧ c.deposit_fee_rate.val = 0 ∧ c.withdrawal_fee_rate.val = 25 ∧
-      c.fee_error_margin.val = 500 ∧ (∀ j : Fin 100, Canonical t.root_history.val[j.val]!) ∧
+      c.fee_error_margin.val = 500 ∧
+      (Canonical t.root ∧ ∀ j : Fin 100, Canonical t.root_history.val[j.val]!) ∧
       (∀ j : Fin 26, Canonical t.subtrees.val[j.val]!) ∧
       t.bump = b1 ∧ tk.bump = b2 ∧ c.bump = b3 := by
   unfold zkcash_core.admin.initialize at h

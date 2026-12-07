@@ -339,27 +339,27 @@ variable {signers : List Pubkey}
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2]
   [CommGroup GT] {s : AltBn128}
 
-theorem syscallGroups_decodeG1 (C : AltBn128Contracts s G1 G2 GT) (b : Std.Array U8 64#usize) :
-    (syscallGroups C).decodeG1 (toBytes b.val) = C.decodeG1 b := by
-  show (toArray 64#usize (toBytes b.val)).bind C.decodeG1 = _
-  rw [toArray_toBytes]; rfl
+theorem syscallGroups_decodeG1? (C : AltBn128Contracts s G1 G2 GT) (b : Std.Array U8 64#usize) :
+    (syscallGroups C).decodeG1? (toBytes b.val) = C.decodeG1 b := by
+  show (toArray? 64#usize (toBytes b.val)).bind C.decodeG1 = _
+  rw [toArray?_toBytes]; rfl
 
-theorem syscallGroups_decodeG2 (C : AltBn128Contracts s G1 G2 GT) (b : Std.Array U8 128#usize) :
-    (syscallGroups C).decodeG2 (toBytes b.val) = C.decodeG2 b := by
-  show (toArray 128#usize (toBytes b.val)).bind C.decodeG2 = _
-  rw [toArray_toBytes]; rfl
+theorem syscallGroups_decodeG2? (C : AltBn128Contracts s G1 G2 GT) (b : Std.Array U8 128#usize) :
+    (syscallGroups C).decodeG2? (toBytes b.val) = C.decodeG2 b := by
+  show (toArray? 128#usize (toBytes b.val)).bind C.decodeG2 = _
+  rw [toArray?_toBytes]; rfl
 
 /-- What a decoded mapped proof is: the points the syscalls read from its bytes. -/
 theorem decode_toInputs_inv (C : AltBn128Contracts s G1 G2 GT) (proof : zkcash_core.transact.Proof)
     (a : TransactAccounts) (ext : I64) (fee : U64) (out1 out2 : Slice U8)
     : letI : Spec.Groups := syscallGroups C
-    ∀ π : Spec.Groth16.Proof, (toInputs ⟨⟨signers⟩, a, ⟨proof, ext, fee, out1, out2⟩⟩).π.decode = some π →
+    ∀ π : Spec.Groth16.Proof, (toInputs ⟨⟨signers⟩, a, ⟨proof, ext, fee, out1, out2⟩⟩).π.decode? = some π →
       C.decodeG1 proof.proof_a = some π.A ∧ C.decodeG2 proof.proof_b = some π.B ∧
       C.decodeG1 proof.proof_c = some π.C := by
   intro π h
-  unfold Spec.Groth16.ProofBytes.decode at h
+  unfold Spec.Groth16.ProofBytes.decode? at h
   simp only [toInputs] at h
-  rw [syscallGroups_decodeG1, syscallGroups_decodeG2, syscallGroups_decodeG1] at h
+  rw [syscallGroups_decodeG1?, syscallGroups_decodeG2?, syscallGroups_decodeG1?] at h
   cases hA : C.decodeG1 proof.proof_a <;> cases hB : C.decodeG2 proof.proof_b <;>
     cases hC : C.decodeG1 proof.proof_c <;> rw [hA, hB, hC] at h <;> simp at h
   subst h; exact ⟨rfl, rfl, rfl⟩
@@ -1066,12 +1066,12 @@ theorem handler_ok_exists_nd [Spec.PoseidonHashes] [Spec.Sha]
   have hc1 : Canonical proof.output_commitments.val[1]! := by
     simpa [publicInputs] using hcan 6 (by decide)
   obtain ⟨⟨ra, t1⟩, hr1, p1, hp1, hsub1⟩ := (WP.spec_equiv_exists _ _).mp
-    (append_complete d.crypto.hasher hashes.poseidon_canonical succ.poseidon z hzb hzc _ tree hshape
+    (append_complete d.crypto.hasher hashes.poseidon_canonical (fun a b ha hb => succ.poseidon a b ((toF?_isSome_iff a).mpr ha) ((toF?_isSome_iff b).mpr hb)) z hzb hzc _ tree hshape
       (by omega) (fun i hi => hsub ⟨i, hi⟩) hc0)
   simp only at hp1 hsub1; subst hp1
   obtain ⟨hsh1, -, hidx1, -⟩ := append_shape _ _ tree t1 p1 hshape hr1
   obtain ⟨⟨rb, t2⟩, hr2, p2, hp2, -⟩ := (WP.spec_equiv_exists _ _).mp
-    (append_complete d.crypto.hasher hashes.poseidon_canonical succ.poseidon z hzb hzc _ t1 hsh1
+    (append_complete d.crypto.hasher hashes.poseidon_canonical (fun a b ha hb => succ.poseidon a b ((toF?_isSome_iff a).mpr ha) ((toF?_isSome_iff b).mpr hb)) z hzb hzc _ t1 hsh1
       (by omega) hsub1 hc1)
   simp only at hp2; subst hp2
   have hmin : ext.val ≠ -9223372036854775808 := by

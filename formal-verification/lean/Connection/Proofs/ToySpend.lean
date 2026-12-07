@@ -434,7 +434,7 @@ theorem toy_spend_run {ext : I64} {fee : U64} (hsplit : ToySplit ext fee) :
   have wf₂ := wf_reachable toyGenesis hrun₂ hpid toyHashesAgree
   have hold₂ : HoldsTree toyD.programId s₂ treeA tree₂ := by unfold HoldsTree; rw [hT2]; exact ⟨rfl, rfl⟩
   obtain ⟨s₃, e₃, hstep₃⟩ := toy_spend_ok s₂ tree₂ t1 token config _ hT2 hK2 hC2 hP2 hO2 hsh2
-    (wf₂.storedRoots _ _ hold₂) (wf₂.storedSubtrees _ _ hold₂) htree (by rw [hn2, hn1, hTn]; rfl)
+    (wf₂.storedRoots _ _ hold₂).2 (wf₂.storedSubtrees _ _ hold₂) htree (by rw [hn2, hn1, hTn]; rfl)
     (by rw [hb2, hb1, hTb]) hkb hcb hdr hwr hmr hsplit
   obtain ⟨w01, w02, w03, w04, w05, w06, w11, w12, w13, w14, w15, w16, w0n1, -, -, -, -, -, -,
     -, -, -, -, -, -, p30, p31, p40, p41, p3a, p3b⟩ := spend_addr

@@ -1,6 +1,7 @@
 import PrivacyCash
 import Spec.Statements
 import Mathlib.Data.FinEnum
+import Connection.Proofs.NatOfLE
 open Aeneas Aeneas.Std
 
 /-! # Mapping: code-model values to spec values
@@ -8,15 +9,15 @@ open Aeneas Aeneas.Std
 REVIEW SURFACE. How code values, chain states and code runs map to the spec's. The connection
 theorems (`ConnectionTheorems.lean`) mean what these definitions say, so each is short.
 
-A map that loses information makes a theorem weaker. Every map below is injective on the
-values that matter, except where its docstring says otherwise (field elements are read mod p).
+A map that loses information makes a theorem weaker. A map that could lose information returns
+`none` instead (`toF?`, `toWorld?`, `toInputs?`, …), and the theorems claim that it succeeds.
 
 Names say where they come from:
 - `Spec.…`: the spec.
 - `CodeModel.…`: core-model (aliases, below).
 - dot notation on a deployment `d` or a chain state `s` (`d.treeAddress`, `s.lamports k`): reads a
   value out of the code model; defined here (see "Readers"), the result is still a code value.
-- no prefix: defined here, mostly maps between code and spec values (`toWorld`, `fromPubkey`, …).
+- no prefix: defined here, mostly maps between code and spec values (`toWorld?`, `fromPubkey`, …).
 -/
 
 /-! ## `CodeModel`: short names for the code model
@@ -61,21 +62,20 @@ def Deployment.nullifierAddress (d : CodeModel.Deployment) (i : Fin 2)
     (n : Std.Array U8 32#usize) : CodeModel.Pubkey :=
   d.pda (if i = 0 then CodeModel.nullifier0Seeds n else CodeModel.nullifier1Seeds n)
 
-/-- `s.treeAccount k`: the tree account data stored at `k`; the all-zero tree if `k` holds no
-    tree, which `WellFormed` rules out at the tree's address. -/
-def State.treeAccount (s : CodeModel.State) (k : CodeModel.Pubkey) :
-    CodeModel.MerkleTreeAccount :=
+/-- `s.treeAccount? k`: the tree account data stored at `k`; `none` if `k` holds no tree. -/
+def State.treeAccount? (s : CodeModel.State) (k : CodeModel.Pubkey) :
+    Option CodeModel.MerkleTreeAccount :=
   match (s k).data with
-  | .treeAccount t => t
-  | _ => CodeModel.zeroTree
+  | .treeAccount t => some t
+  | _ => none
 
-/-- `s.configAccount k`: the config account data stored at `k`; the all-zero config if `k`
-    holds no config, which `WellFormed` rules out at the config's address. -/
-def State.configAccount (s : CodeModel.State) (k : CodeModel.Pubkey) :
-    CodeModel.GlobalConfig :=
+/-- `s.configAccount? k`: the config account data stored at `k`; `none` if `k` holds no
+    config. -/
+def State.configAccount? (s : CodeModel.State) (k : CodeModel.Pubkey) :
+    Option CodeModel.GlobalConfig :=
   match (s k).data with
-  | .globalConfig c => c
-  | _ => ⟨Std.Array.repeat 32#usize 0#u8, 0#u16, 0#u16, 0#u16, 0#u8⟩
+  | .globalConfig c => some c
+  | _ => none
 
 /-- `s.lamports k`: the lamport balance of the account at `k`, as a number. -/
 def State.lamports (s : CodeModel.State) (k : CodeModel.Pubkey) : ℕ := (s k).lamports.val
@@ -102,31 +102,35 @@ namespace Connection
     spec's byte. -/
 def toBytes (l : List U8) : Spec.Bytes := l.map (·.bv)
 
-/-- `toF b` (Code Model → spec): reads 32 bytes as a big-endian number and reduces it mod p, the
-    spec's field element. The reduction never applies where `toF` is used: public inputs of an
-    accepted `transact` instruction are below p (the verifier rejects the rest,
-    `verifyProof_canonical`), and so are the tree's stored roots and subtrees (invariant
-    `WellFormed`). -/
-def toF (b : Std.Array U8 32#usize) : Spec.F :=
-  (Spec.natOfBE (toBytes b.val) : Spec.F)
+/-- `toF? b` (Code Model → spec): reads 32 bytes as a big-endian number, the spec's field
+    element; `none` if the number is p or more. -/
+def toF? (b : Std.Array U8 32#usize) : Option Spec.F :=
+  if Spec.natOfBE (toBytes b.val) < Spec.p then some (Spec.natOfBE (toBytes b.val) : Spec.F)
+  else none
 
-/-- `Canonical b`: the 32 bytes, read as a big-endian number, are below p, so `toF b` does
-    not reduce. -/
-def Canonical (b : Std.Array U8 32#usize) : Prop :=
-  Spec.natOfBE (toBytes b.val) < Spec.p
+/-- `toFs? a` (Code Model → spec): reads every 32-byte value of the array `a` as a field element
+    (`toF?`); `none` if one of them is p or more. -/
+def toFs? {n : Usize} (a : Std.Array (Std.Array U8 32#usize) n) : Option (Fin n.val → Spec.F) :=
+  -- each element read as a field element (`toF?`); `'(by simp)` proves `i` is in range, as the
+  -- array has `n` elements
+  let fs : Fin n.val → Option Spec.F := fun i => toF? (a.val[i.val]'(by simp))
+  -- `h` proves that every one is `some`, so `get` reads its value
+  if h : ∀ i, (fs i).isSome then some fun i => (fs i).get (h i) else none
 
-/-- `toArray n bs` (spec → Code Model): turns each spec byte into a code byte and packs them
+/-- `toArray? n bs` (spec → Code Model): turns each spec byte into a code byte and packs them
     into an `n`-byte code array; `none` if `bs` does not have exactly `n` bytes. -/
-def toArray (n : Usize) (bs : Spec.Bytes) : Option (Std.Array U8 n) :=
+def toArray? (n : Usize) (bs : Spec.Bytes) : Option (Std.Array U8 n) :=
   if h : bs.length = n.val then
     some (Std.Array.from (bs.map (fun b => (⟨b⟩ : U8))) (by simp [h]))
   else none
 
 /-- `toPubkey k` (Code Model → spec): reads the 32 bytes of a Solana address as a little-endian
-    256-bit number, the spec's address. `BitVec.ofNat` reduces mod 2^256, which never applies: a
-    number read from 32 bytes is at most 256^32 − 1 = 2^256 − 1 (all bytes 0xFF). -/
+    number, the spec's 256-bit address. Every such number fits: 32 bytes hold at most 2^256 − 1. -/
 def toPubkey (k : CodeModel.Pubkey) : Spec.Pubkey :=
-    BitVec.ofNat 256 (Spec.natOfLE (toBytes k.val))
+  -- proof given in `by` of `n < 2^256`, which `BitVec.ofNatLT n` takes: 32 bytes read as a
+  -- little-endian number are below 256^32 = 2^256 (`Spec.natOfLE_lt`)
+  BitVec.ofNatLT (Spec.natOfLE (toBytes k.val))
+    (by simpa [toBytes] using Spec.natOfLE_lt (toBytes k.val))
 
 /-- `fromPubkey x` (spec → Code Model): writes the spec's address (a 256-bit number) as 32
     little-endian bytes, a Solana address. -/
@@ -142,11 +146,11 @@ the admin key. -/
     the nullifier with bytes `b`, spent as input `i`: the program's derived address
     (`d.nullifierAddress`). It depends only on the deployment, not on the chain state. -/
 def nullifierAddrOf (d : CodeModel.Deployment) (i : Fin 2) (b : Spec.Bytes) : Spec.Pubkey :=
-  match toArray 32#usize b with
+  match toArray? 32#usize b with
   -- `b` is a nullifier (32 bytes): the address of its PDA
   | some n => toPubkey (d.nullifierAddress i n)
-  -- `b` is not 32 bytes long: does not occur, since the spec's `transact` requires 32-byte
-  -- public inputs (precondition `canonicalInputs`) and the code's nullifiers are `[u8; 32]`
+  -- `b` is not 32 bytes long: the address 0. No code nullifier has such bytes: the code's
+  -- nullifiers are `[u8; 32]`.
   | none => 0
 
 /-- `DeploymentData`: the part of the spec's start parameters (`Spec.InitParams`) that a
@@ -190,14 +194,18 @@ def _root_.Spec.InitParams.deploymentData (params : Spec.InitParams) : Deploymen
 
 /-! ## Worlds -/
 
-/-- `toTree t` (Code Model → spec): from the tree account `t`, creates a spec tree. The root
-    index is reduced mod 100, which never applies: `WellFormed` keeps it below 100. -/
-def toTree (t : CodeModel.MerkleTreeAccount) : Spec.Tree where
-  nextIndex := t.next_index.val
-  subtrees i := toF (t.subtrees.val[i.val]!)
-  root := toF t.root
-  history i := toF (t.root_history.val[i.val]!)
-  rootIndex := Fin.ofNat 100 t.root_index.val
+/-- `toTree? t` (Code Model → spec): from the tree account `t`, creates a spec tree;
+     This returns `none` if:
+      - its root index is 100 or more
+      - a stored subtree, root or past root is not a field element (`toF?`). -/
+def toTree? (t : CodeModel.MerkleTreeAccount) : Option Spec.Tree := do
+  -- each `(← …)` makes the whole tree `none` if that value is `none`
+  pure
+    { nextIndex := t.next_index.val
+      subtrees := (← toFs? t.subtrees)
+      root := (← toF? t.root)
+      history := (← toFs? t.root_history)
+      rootIndex := (← if h : t.root_index.val < 100 then some ⟨_, h⟩ else none) }
 
 /-- `toConfig c t` (Code Model → spec): from the config account `c` and the tree account `t`,
     creates a spec config. -/
@@ -219,23 +227,27 @@ def nullifierAccountsOf (d : CodeModel.Deployment) (s : CodeModel.State) :
   -- From every possible spec address we want the ones that are a nullifier account
   Finset.univ.filter fun x => d.IsNullifierAccount s (fromPubkey x)
 
-/-- `toWorld d rent s` (Code Model → spec): from the chain state `s`, creates a spec world. The
-    addresses and rents are the deployment's (`toDeploymentData`). -/
-def toWorld (d : CodeModel.Deployment) (rent : Nat → U64) (s : CodeModel.State) :
-    Spec.World :=
+/-- `toWorld? d rent s` (Code Model → spec): from the chain state `s`, creates a spec world; `none`
+    if the program holds no tree or no config at their addresses, or the tree has no spec tree
+    (`toTree?`). The addresses and rents are the deployment's (`toDeploymentData`). -/
+def toWorld? (d : CodeModel.Deployment) (rent : Nat → U64) (s : CodeModel.State) :
+    Option Spec.World := do
   let dep := toDeploymentData d rent
-  let tree := s.treeAccount d.treeAddress
-  { state :=
-      { tree := toTree tree
-        nullifierAccounts := nullifierAccountsOf d s
-        pool := dep.pool
-        nullifierAddr := dep.nullifierAddr
-        config := toConfig (s.configAccount d.configAddress) tree
-        treeAccount := dep.treeAccount
-        configAccount := dep.configAccount }
-    balances x := s.lamports (fromPubkey x)
-    rentExemptMin := dep.rentExemptMin
-    nullifierRent := dep.nullifierRent }
+  let treeAccount ← s.treeAccount? d.treeAddress
+  let configAccount ← s.configAccount? d.configAddress
+  let tree ← toTree? treeAccount
+  pure
+    { state :=
+        { tree
+          nullifierAccounts := nullifierAccountsOf d s
+          pool := dep.pool
+          nullifierAddr := dep.nullifierAddr
+          config := toConfig configAccount treeAccount
+          treeAccount := dep.treeAccount
+          configAccount := dep.configAccount }
+      balances x := s.lamports (fromPubkey x)
+      rentExemptMin := dep.rentExemptMin
+      nullifierRent := dep.nullifierRent }
 
 /-! ## `transact` instructions -/
 
@@ -283,46 +295,47 @@ abbrev transactTxOf (txEnv : CodeModel.TxEnv) (a : CodeModel.TransactAccounts)
     (proof : CodeModel.Proof) (ext : I64) (fee : U64) (out1 out2 : Slice U8) : TransactTx :=
   ⟨txEnv.toTxContext, a, ⟨proof, ext, fee, out1, out2⟩⟩
 
-/-- `toInputs tx` (Code Model → spec): from a `transact` instruction as sent, creates a spec
-    transaction. `toF` reduces mod p, which never applies on an accepted `transact` instruction:
-    the verifier rejects public inputs `≥ p` (`verifyProof_canonical`). -/
-def toInputs (tx : TransactTx) : Spec.TxInputs where
-  R := toF tx.args.proof.root
-  pubAmt := toF tx.args.proof.public_amount
-  extDataHash := toF tx.args.proof.ext_data_hash
-  k0 := toF tx.args.proof.input_nullifiers.val[0]!
-  k1 := toF tx.args.proof.input_nullifiers.val[1]!
-  outC0 := toF tx.args.proof.output_commitments.val[0]!
-  outC1 := toF tx.args.proof.output_commitments.val[1]!
-  extAmt := tx.args.extAmount.val
-  f := tx.args.fee.val
-  -- the account listed as `signer`, which pays deposits
-  s := toPubkey tx.accounts.signer
-  -- the keys that signed the Solana transaction, as the runtime reports them
-  signers := tx.ctx.signers.map toPubkey
-  A := toPubkey tx.accounts.recipient
-  t := toPubkey tx.accounts.feeRecipientAccount
-  encOut0 := toBytes tx.args.encryptedOutput1.val
-  encOut1 := toBytes tx.args.encryptedOutput2.val
-  π := ⟨toBytes tx.args.proof.proof_a.val, toBytes tx.args.proof.proof_b.val,
-    toBytes tx.args.proof.proof_c.val⟩
-  mintAddr := toPubkey CodeModel.SOL_ADDRESS
-  pubInputBytes i := toBytes ((CodeModel.publicInputs tx.args.proof)[i.val]!).val
+/-- `toInputs? tx` (Code Model → spec): from a `transact` instruction as sent, creates a spec
+    transaction; `none` if one of its seven public inputs is not a field element (`toF?`). -/
+def toInputs? (tx : TransactTx) : Option Spec.TxInputs := do
+  let R ← toF? tx.args.proof.root
+  let pubAmt ← toF? tx.args.proof.public_amount
+  let extDataHash ← toF? tx.args.proof.ext_data_hash
+  let k0 ← toF? tx.args.proof.input_nullifiers.val[0]!
+  let k1 ← toF? tx.args.proof.input_nullifiers.val[1]!
+  let outC0 ← toF? tx.args.proof.output_commitments.val[0]!
+  let outC1 ← toF? tx.args.proof.output_commitments.val[1]!
+  pure
+    { R, pubAmt, extDataHash, k0, k1, outC0, outC1
+      extAmt := tx.args.extAmount.val
+      f := tx.args.fee.val
+      -- the account listed as `signer`, which pays deposits
+      s := toPubkey tx.accounts.signer
+      -- the keys that signed the Solana transaction, as the runtime reports them
+      signers := tx.ctx.signers.map toPubkey
+      A := toPubkey tx.accounts.recipient
+      t := toPubkey tx.accounts.feeRecipientAccount
+      encOut0 := toBytes tx.args.encryptedOutput1.val
+      encOut1 := toBytes tx.args.encryptedOutput2.val
+      π := ⟨toBytes tx.args.proof.proof_a.val, toBytes tx.args.proof.proof_b.val,
+        toBytes tx.args.proof.proof_c.val⟩
+      mintAddr := toPubkey CodeModel.SOL_ADDRESS
+      pubInputBytes i := toBytes ((CodeModel.publicInputs tx.args.proof)[i.val]!).val }
 
-/-- `fromSpecProof inputs` (spec → Code Model): the code's proof argument for the spec
+/-- `fromSpecProof? inputs` (spec → Code Model): the code's proof argument for the spec
     transaction `inputs`; `none` if a proof point or a public input has the wrong length.
     `run_complete_except_L1_A0` names the address collisions of the proofs obtained this way. -/
-def fromSpecProof (inputs : Spec.TxInputs) : Option CodeModel.Proof := do
-  let a ← toArray 64#usize inputs.π.A
-  let b ← toArray 128#usize inputs.π.B
-  let c ← toArray 64#usize inputs.π.C
-  let root ← toArray 32#usize (inputs.pubInputBytes 0)
-  let publicAmount ← toArray 32#usize (inputs.pubInputBytes 1)
-  let extDataHash ← toArray 32#usize (inputs.pubInputBytes 2)
-  let nullifier0 ← toArray 32#usize (inputs.pubInputBytes 3)
-  let nullifier1 ← toArray 32#usize (inputs.pubInputBytes 4)
-  let commitment0 ← toArray 32#usize (inputs.pubInputBytes 5)
-  let commitment1 ← toArray 32#usize (inputs.pubInputBytes 6)
+def fromSpecProof? (inputs : Spec.TxInputs) : Option CodeModel.Proof := do
+  let a ← toArray? 64#usize inputs.π.A
+  let b ← toArray? 128#usize inputs.π.B
+  let c ← toArray? 64#usize inputs.π.C
+  let root ← toArray? 32#usize (inputs.pubInputBytes 0)
+  let publicAmount ← toArray? 32#usize (inputs.pubInputBytes 1)
+  let extDataHash ← toArray? 32#usize (inputs.pubInputBytes 2)
+  let nullifier0 ← toArray? 32#usize (inputs.pubInputBytes 3)
+  let nullifier1 ← toArray? 32#usize (inputs.pubInputBytes 4)
+  let commitment0 ← toArray? 32#usize (inputs.pubInputBytes 5)
+  let commitment1 ← toArray? 32#usize (inputs.pubInputBytes 6)
   pure { proof_a := a, proof_b := b, proof_c := c, root := root, public_amount := publicAmount,
          ext_data_hash := extDataHash,
          input_nullifiers := Std.Array.make 2#usize [nullifier0, nullifier1],
@@ -346,8 +359,8 @@ structure RunStep where
 
 /-! ## Each step of a code run, mapped into the spec
 
-Every step of a code run maps to a `MappedStep` (`toMappedStep`): the spec worlds right before and
-right after it (`toWorld`), and the kind of step the spec sees (`toMappedStepKind`). No step is
+Every step of a code run maps to a `MappedStep` (`toMappedStep?`): the spec worlds right before
+and right after it (`toWorld?`), and the kind of step the spec sees (`toMappedStepKind?`). No step is
 dropped: an outside action maps to `outside`. -/
 
 /-- `MappedStepKind`: the kind of step the spec sees, for a step of a code run. A connection
@@ -371,49 +384,51 @@ structure MappedStep where
   kind : MappedStepKind
   after : Spec.World
 
-/-- `toMappedStepKind d step` (Code Model → `MappedStepKind`): maps the event of `step` to the
-    kind of step the spec sees. -/
-def toMappedStepKind (d : CodeModel.Deployment) (step : RunStep) : MappedStepKind :=
+/-- `toMappedStepKind? d step` (Code Model → `MappedStepKind`): maps the event of `step` to the
+    kind of step the spec sees; `none` if a `transact` instruction has no spec transaction
+    (`toInputs?`), or an `update_global_config` finds no config to read an omitted setting from. -/
+def toMappedStepKind? (d : CodeModel.Deployment) (step : RunStep) : Option MappedStepKind :=
   match step.event with
   -- `initialize`: the authority it names, and the signers of its Solana transaction.
   | .program txEnv (.initialize a) _ =>
-      .initialize (toPubkey a.authority) (txEnv.signers.map toPubkey)
+      some (.initialize (toPubkey a.authority) (txEnv.signers.map toPubkey))
   -- `transact`: its spec transaction.
   | .program txEnv (.transact a proof ext fee out1 out2) _ =>
-      .tx (toInputs (transactTxOf txEnv a proof ext fee out1 out2))
+      (toInputs? (transactTxOf txEnv a proof ext fee out1 out2)).map .tx
   -- `update_deposit_limit`: an admin change that sets the deposit limit, signed by the signers
   -- of its Solana transaction.
   | .program txEnv (.updateDepositLimit _ newLimit) _ =>
-      .admin ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩
+      some (.admin ⟨txEnv.signers.map toPubkey, .depositLimit newLimit.val⟩)
   -- `update_global_config`: an admin change that sets the fee settings, signed by the signers of
   -- its Solana transaction; a setting it omits keeps its value in the chain state before it.
-  -- Reading that value from the chain state is safe: `MappedStep.AllowedBetweenTransacts` checks the
-  -- world right after the step, so code that changed an omitted setting would fail there.
-  | .program txEnv (.updateGlobalConfig _ dep wd margin) _ =>
-      let c := step.before.configAccount d.configAddress
-      .admin ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
-        (wd.getD c.withdrawal_fee_rate).val (margin.getD c.fee_error_margin).val⟩
+  -- Reading that value from the chain state is safe: `MappedStep.AllowedBetweenTransacts` checks
+  -- the world right after the step, so code that changed an omitted setting would fail there.
+  | .program txEnv (.updateGlobalConfig _ dep wd margin) _ => do
+      let c ← step.before.configAccount? d.configAddress
+      pure (.admin ⟨txEnv.signers.map toPubkey, .feeSettings (dep.getD c.deposit_fee_rate).val
+        (wd.getD c.withdrawal_fee_rate).val (margin.getD c.fee_error_margin).val⟩)
   -- An outside action.
-  | .env => .outside
+  | .env => some .outside
 
-/-- `toMappedStep d rent step` (Code Model → `MappedStep`): maps `step` to its spec worlds right
-    before and right after it (`toWorld`), and its kind (`toMappedStepKind`). -/
-def toMappedStep (d : CodeModel.Deployment) (rent : Nat → U64) (step : RunStep) : MappedStep :=
-  ⟨toWorld d rent step.before, toMappedStepKind d step, toWorld d rent step.after⟩
+/-- `toMappedStep? d rent step` (Code Model → `MappedStep`): maps `step` to its spec worlds right
+    before and right after it (`toWorld?`), and its kind (`toMappedStepKind?`); `none` if one of
+    them fails. -/
+def toMappedStep? (d : CodeModel.Deployment) (rent : Nat → U64) (step : RunStep) :
+    Option MappedStep := do
+  pure ⟨← toWorld? d rent step.before, ← toMappedStepKind? d step, ← toWorld? d rent step.after⟩
 
 /-! ## A code run cut at its `transact` instructions, mapped into a spec run
 
-The steps after `initialize` are cut at the `transact` instructions (`splitAtTransacts`, a
-`SplitRun`) and mapped into the fields of a `Spec.Run` from `initWorld params`, one map per field.
-The maps check nothing: `run_sound` claims that the result is a spec run.
-- World 0 is `initWorld params`, not the world right after `initialize`: SOL already at the three
-  addresses `initialize` creates counts as a change before the first spec transaction.
-- The maps drop the single steps between two `transact` instructions and the worlds between them
-  (`run_sound` checks each such step on its own), the steps after the last `transact`
-  instruction, and the emitted logs. -/
+The steps after `initialize` are cut at their `transact` instructions (`splitAtTransacts`) and
+mapped field by field into a `Spec.Run` (`SplitRun.specTxs?`, `specWorlds?`, `specUpdatedValues?`).
+Between two spec transactions a spec run sees only the resulting balances and config, so the
+single steps in between, and those after the last `transact` instruction, are not in it;
+`run_sound` checks each of them on its own (part (iii)). -/
 
-/-- `TransactStep`: a `transact` instruction of a code run, decoded: the instruction as sent (as
-    1a takes it), and the chain states right before and right after it. -/
+/-- `TransactStep`: a step of a code run that is a `transact` instruction, with its parts named:
+    the chain state before it, the instruction as the sender sent it (`TransactTx`, the form 1a
+    takes), and the chain state after it. The other two fields keep the rest of the step, so that
+    it can be rebuilt (`toRunStep`). -/
 structure TransactStep where
   /-- The chain state right before it. -/
   before : CodeModel.State
@@ -471,8 +486,9 @@ def SplitRun.others (split : SplitRun) : List RunStep :=
   split.segments.flatMap (·.between) ++ split.trailing
 
 /-- `splitAtTransacts steps`: cuts `steps` at its `transact` instructions.
-    `splitAtTransacts_correct` (`ConnectionTheorems.lean`) states what it returns, so its
-    recursion need not be read. -/
+    `splitAtTransacts_correct` (`ConnectionTheorems.lean`) proves what the theorems need of it:
+    joined, the pieces are `steps`, and only the segments' last steps are `transact`
+    instructions. -/
 def splitAtTransacts : List RunStep → SplitRun
   | [] => ⟨[], []⟩
   | step :: rest =>
@@ -485,38 +501,57 @@ def splitAtTransacts : List RunStep → SplitRun
     -- if no `transact` instruction follows, the step is trailing
     | none, ⟨[], trailing⟩ => ⟨[], step :: trailing⟩
 
-/-- `adminChangesOf d steps` (Code Model → spec): the admin changes among `steps`, in order. -/
-def adminChangesOf (d : CodeModel.Deployment) (steps : List RunStep) : List Spec.AdminChange :=
-  steps.filterMap fun step =>
-    match toMappedStepKind d step with
-    | .admin change => some change
-    | _ => none
+/-- `adminChangesOf? d steps` (Code Model → spec): the admin changes made by `steps`, the steps
+    between two `transact` instructions, in order. -/
+def adminChangesOf? (d : CodeModel.Deployment) (steps : List RunStep) :
+    Option (List Spec.AdminChange) := do
+  -- the admin changes of each step, in order;
+  -- if one step gives `none`, `adminChangesOf?` returns `none`
+  let changesPerStep ← steps.mapM fun step => do
+    match ← toMappedStepKind? d step with
+    | .admin change => pure [change]
+    | .outside => pure []
+    -- cannot occur between two `transact` instructions
+    | .initialize .. | .tx _ => none
+  pure changesPerStep.flatten
 
-/-- `split.specTxs` (Code Model → spec): the spec run's spec transactions: the `transact`
-    instructions of `split`, mapped as 1a maps them (`toInputs`). -/
-def SplitRun.specTxs (split : SplitRun) : List Spec.TxInputs :=
-  split.transacts.map (toInputs ·.tx)
+/-- `split.specTxs?` (Code Model → spec): the spec run's spec transactions: the `transact`
+    instructions of `split`, mapped (`toInputs?`); `none` if one fails. -/
+def SplitRun.specTxs? (split : SplitRun) : Option (List Spec.TxInputs) :=
+  split.transacts.mapM (toInputs? ·.tx)
 
-/-- `split.specWorlds d rent params j` (Code Model → spec): the spec run's world `j`: world 0 is
-    `initWorld params`; world `j + 1` is the world right after the `j`-th `transact` instruction
-    of `split`, mapped as 1a maps it (`toWorld`). Past the last one it stays the last. -/
-def SplitRun.specWorlds [Spec.PoseidonHashes] (split : SplitRun) (d : CodeModel.Deployment)
-    (rent : Nat → U64) (params : Spec.InitParams) (j : ℕ) : Spec.World :=
-  let worlds := Spec.initWorld params :: split.transacts.map (toWorld d rent ·.after)
-  worlds[j]?.getD (worlds.getLast (List.cons_ne_nil _ _))
+/-- `split.specWorlds? d rent params j` (Code Model → spec): the spec run's world `j`. World 0 is
+    `initWorld params`, and world `j + 1` is the chain state right after the `j`-th `transact`
+    instruction of `split`, mapped (`toWorld?`). -/
+def SplitRun.specWorlds? [Spec.PoseidonHashes] (split : SplitRun) (d : CodeModel.Deployment)
+    (rent : Nat → U64) (params : Spec.InitParams) (j : ℕ) : Option Spec.World := do
+  -- the world right after each `transact` instruction, in order, one per instruction;
+  -- if one of them does not map, `specWorlds?` returns `none` (whatever `j` is)
+  let after ← split.transacts.mapM (toWorld? d rent ·.after)
+  -- worlds `0` to `split.transacts.length`
+  let worlds := Spec.initWorld params :: after
+  -- past the final world, the spec run stays in it (the spec constrains only worlds `0` to
+  -- `txs.length`)
+  pure (if h : j < worlds.length then worlds[j] else worlds.getLast (List.cons_ne_nil _ _))
 
-/-- `split.specUpdatedValues d rent params j` (Code Model → spec): what changed between the spec
-    run's world `j` and its spec transaction `j`: the balances and the config right before the
-    `j`-th `transact` instruction of `split`, mapped (`toWorld`), and the admin changes in its
-    segment. Past the last one nothing changes. -/
-def SplitRun.specUpdatedValues [Spec.PoseidonHashes] (split : SplitRun)
+-- the issue is adminChangesOf? because it just filters. However, this does not ensure us we're covering everything of the run, and we should
+/-- `split.specUpdatedValues? d rent params j` (Code Model → spec): what changes between the spec
+    run's world `j` and its spec transaction `j`: the balances and config right before the `j`-th
+    `transact` instruction of `split` (`toWorld?`), and the admin changes before it
+    (`adminChangesOf?`). -/
+def SplitRun.specUpdatedValues? [Spec.PoseidonHashes] (split : SplitRun)
     (d : CodeModel.Deployment) (rent : Nat → U64) (params : Spec.InitParams) (j : ℕ) :
-    Spec.UpdatedValuesBetweenTransacts :=
+    Option Spec.UpdatedValuesBetweenTransacts := do
   match split.segments[j]? with
-  | some seg => ⟨(toWorld d rent seg.transact.before).balances,
-      (toWorld d rent seg.transact.before).state.config, adminChangesOf d seg.between⟩
-  | none => ⟨(split.specWorlds d rent params j).balances,
-      (split.specWorlds d rent params j).state.config, []⟩
+  -- the `j`-th `transact` instruction: the chain state right before it, and its segment's steps
+  | some seg =>
+      let w ← toWorld? d rent seg.transact.before
+      let changes ← adminChangesOf? d seg.between
+      pure ⟨w.balances, w.state.config, changes⟩
+  -- past the last `transact` instruction: the final world, unchanged, with no admin changes
+  | none =>
+      let w ← split.specWorlds? d rent params j
+      pure ⟨w.balances, w.state.config, []⟩
 
 /-! ## The verifier: the spec instantiated by the syscalls and the program's key
 
@@ -532,8 +567,8 @@ open PrivacyCash.Proofs.Groth16 (ic)
     `G1`, `G2`, `GT`, decoding a G1 point from 64 bytes with `C.decodeG1` and a G2 point from
     128 bytes with `C.decodeG2`; bytes of another length decode to no point. -/
 @[reducible] def syscallGroups (C : CodeModel.AltBn128Contracts s G1 G2 GT) : Spec.Groups :=
-  ⟨G1, G2, GT, fun bs => (toArray 64#usize bs).bind C.decodeG1,
-    fun bs => (toArray 128#usize bs).bind C.decodeG2⟩
+  ⟨G1, G2, GT, fun bs => (toArray? 64#usize bs).bind C.decodeG1,
+    fun bs => (toArray? 128#usize bs).bind C.decodeG2⟩
 
 /-- `syscallPairing C` (Code Model → spec): instantiates the spec's pairing with the syscall's
     pairing `C.e`. -/
@@ -542,9 +577,12 @@ open PrivacyCash.Proofs.Groth16 (ic)
   @Spec.Pairing.mk (syscallGroups C) C.e
 
 /-- `programKey C` (Code Model → spec): decodes the program's constant `VERIFYING_KEY` with the
-    syscalls into the spec's verification key. A point that does not decode becomes the default
-    point, which never applies: whenever the verifier accepts, every key point decodes
-    (`programVerifier_groth16`). -/
+    syscalls into the spec's verification key. A point that does not decode becomes a default
+    point (`0` in `G1`, `default` in `G2`). The default is harmless in both directions:
+    - soundness: if a key point does not decode, the code's verifier rejects every proof
+      (`programVerifier_groth16`), so no accepted `transact` meets the default;
+    - completeness: the G1 points are proved to decode (`key_alpha_decodes`, `key_ic_decodes`),
+      and the G2 points are assumed to (`KeyG2Decodes`). -/
 @[reducible] def programKey (C : CodeModel.AltBn128Contracts s G1 G2 GT) :
     @Spec.Groth16.VerificationKey (syscallGroups C) :=
   letI : Spec.Groups := syscallGroups C
@@ -576,7 +614,9 @@ abbrev SpecRun (C : CodeModel.AltBn128Contracts s G1 G2 GT) [Spec.PoseidonHashes
   Spec.Run (Spec.initWorld params)
 
 /-- `specRun.txs`: the spec transactions of `specRun`, in order. Needed where no
-    `withSyscallSpec` sets the spec instances (`Hypotheses.lean`). -/
+    `withSyscallSpec` sets the spec instances: without it, `Spec.Run.txs specRun` fails to find
+    `Spec.Groups`. Used by `run_sound`, `run_complete_except_L1_A0`, `RunCompleteHypotheses` and
+    `run_complete_nonvacuous`. -/
 abbrev SpecRun.txs {C : CodeModel.AltBn128Contracts s G1 G2 GT}
     [Spec.PoseidonHashes] [Spec.Sha] {params : Spec.InitParams} (specRun : SpecRun C params) :
     List Spec.TxInputs :=

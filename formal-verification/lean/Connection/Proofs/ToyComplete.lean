@@ -120,18 +120,20 @@ theorem toy_complete_examples :
   rw [es] at h2
   have hrun : Run toyD toyS0 [.program toyTx (.initialize toyInitA) []] s₁ :=
     .program hinitStep toyTx_rentPositive (.nil _)
-  have pre₀ : SpecAllows (d := toyD) toyC toyRent s₁ depTx :=
-    (transact_sound_pf ⟨_, _, toyGenesis, hrun⟩ hpid (.program h2 toyTx_rentPositive (.nil _)) toyC toyLaws
-      toyHashesAgree depAssumptions depAddressesDiffer depRent).1
-  refine ⟨s₁, hrun, ?_, ?_, ?_, pre₀, ?_, ?_⟩
-  · exact ⟨⟨tree, by unfold HoldsTree; rw [show toyD.treeAddress = treeA from rfl, hT]; exact ⟨rfl, rfl⟩⟩,
+  have hi₁ : Initialized toyD s₁ :=
+    ⟨⟨tree, by unfold HoldsTree; rw [show toyD.treeAddress = treeA from rfl, hT]; exact ⟨rfl, rfl⟩⟩,
      ⟨token, by unfold HoldsTreeToken; rw [show toyD.poolAddress = tokenA from rfl, hK]; exact ⟨rfl, rfl⟩⟩,
      ⟨config, by unfold HoldsGlobalConfig; rw [show toyD.configAddress = configA from rfl, hC]; exact ⟨rfl, rfl⟩⟩⟩
+  have wf₁ := wf_reachable toyGenesis hrun hpid toyHashesAgree
+  have pre₀ :=
+    (transact_sound_pf ⟨_, _, toyGenesis, hrun⟩ hpid (.program h2 toyTx_rentPositive (.nil _)) toyC toyLaws
+      toyHashesAgree depAssumptions depAddressesDiffer depRent).1
+  refine ⟨s₁, hrun, hi₁, ?_, ?_, specAllows_of toyC wf₁ hi₁ (by exact pre₀), ?_, ?_⟩
   · exact fun _ => toy_init_programOrPlain hinitStep _
   · show (s₁ (pk 1#u8)).owner = systemProgram ∧ (s₁ (pk 1#u8)).data.isEmpty
     rw [hP]; exact ⟨rfl, rfl⟩
   · -- A0: only the proof check differs from the deposit
-    unfold SpecAllows at pre₀ ⊢
+    refine specAllows_of toyC wf₁ hi₁ ?_
     obtain ⟨kR, eB, mF, pA, vZ, nN, dN, nA, dL, pS, sS, sSig, sNP, tN, aR, eL, pNR, cI, bF, -⟩ := pre₀
     have hdec := decode_toInputs (signers := toyTx.signers) toyC a0Proof depA 2#i64 0#u64
       emptySlice emptySlice toy_zeros_decodes rfl toy_zeros_decodes
@@ -144,7 +146,7 @@ theorem toy_complete_examples :
       tN aR eL pNR cI
       bF (by unfold Spec.mintIsSol; rfl)
   · -- L1: amount 0, fee 0, public amount 0
-    unfold SpecAllows at pre₀ ⊢
+    refine specAllows_of toyC wf₁ hi₁ ?_
     obtain ⟨kR, eB, mF, pA, vZ, nN, dN, nA, dL, pS, sS, sSig, sNP, tN, aR, eL, pNR, cI, bF, -⟩ := pre₀
     have he : (toInputs l1Tx).extAmt = 0 := by
       simp [toInputs]

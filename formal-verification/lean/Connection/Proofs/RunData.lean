@@ -1,4 +1,5 @@
 import Connection.ConnectionVocabulary
+import Connection.Proofs.TotalMaps
 open Aeneas Aeneas.Std
 
 /-! # The code run's data, by index (not for review)

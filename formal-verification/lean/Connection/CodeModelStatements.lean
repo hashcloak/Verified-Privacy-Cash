@@ -156,15 +156,15 @@ only. -/
     well-formed honest spec transaction `T`, the two pay out the same (`SamePayout`). -/
 theorem samePayout_code :
     withSyscallSpec C in
-    let inputs := toInputs tx
-    (∀ (T : Spec.TxInputs)                              -- [premise] an honest spec transaction, seen
+    HoldsMapped d rent tx s s' (fun inputs _ _ =>        -- the accepted instruction, mapped:
+      ∀ (T : Spec.TxInputs)                                -- [premise] an honest spec transaction, seen
                                                            --   but not yet accepted
-      (_hT : Spec.Goals.ExtDataWellFormed T)           -- [premise] ...well formed
-      (_hSame : T.pubInputs = inputs.pubInputs),           -- [attacker] the accepted instruction
+        (_hT : Spec.Goals.ExtDataWellFormed T)             -- [premise] ...well formed
+        (_hSame : T.pubInputs = inputs.pubInputs),         -- [attacker] the accepted instruction
                                                            --   has its public inputs
-      Spec.Goals.SamePayout T inputs)
+        Spec.Goals.SamePayout T inputs)
       ∨ AddressCollision d {tx.args.proof} :=
-  or_collision fun hc => same_payout_pf reachable notSystem hstep C laws hashes
+  or_collision fun hc => same_payout_code_pf reachable notSystem hstep C laws hashes
     txAssumptions (newDiffer_of_noCollision (Set.mem_singleton _) hc) sameRent
 
 /-! #### G4. Correct public payouts -/
@@ -173,20 +173,18 @@ theorem samePayout_code :
     at most what they agreed to (`OnlySignersPay`). -/
 theorem onlySignersPay_code :
     withSyscallSpec C in
-    let inputs := toInputs tx
-    Spec.Goals.OnlySignersPay inputs (toWorld d rent s) (toWorld d rent s')
+    HoldsMapped d rent tx s s' Spec.Goals.OnlySignersPay
       ∨ AddressCollision d {tx.args.proof} :=
-  or_collision fun hc => only_signers_pay_pf reachable notSystem hstep C laws hashes
+  or_collision fun hc => only_signers_pay_code_pf reachable notSystem hstep C laws hashes
     txAssumptions (newDiffer_of_noCollision (Set.mem_singleton _) hc) sameRent
 
 /-- **G4b for the code**: in the accepted `transact` instruction, every account changes by exactly
     what it should receive minus what it should pay (`ExactPayouts`). -/
 theorem exactPayouts_code :
     withSyscallSpec C in
-    let inputs := toInputs tx
-    Spec.Goals.ExactPayouts inputs (toWorld d rent s) (toWorld d rent s')
+    HoldsMapped d rent tx s s' Spec.Goals.ExactPayouts
       ∨ AddressCollision d {tx.args.proof} :=
-  or_collision fun hc => exact_payouts_pf reachable notSystem hstep C laws hashes
+  or_collision fun hc => exact_payouts_code_pf reachable notSystem hstep C laws hashes
     txAssumptions (newDiffer_of_noCollision (Set.mem_singleton _) hc) sameRent
 
 end
@@ -197,7 +195,7 @@ From the spec's G3a and G3b and completeness (`transact_complete_except_L1_A0`),
 whole `step`. `ReachesProgram`: what they take about the `transact` instruction as the owner
 submits it.
 - **No gap:** nothing changed since the spec run's last spec transaction
-  (`toWorld … = specRun.final`); a transfer or admin change in that gap is not covered.
+  (`toWorld? … = some specRun.final`); a transfer or admin change in that gap is not covered.
 - **"Accepted"** means by core-model's `step`, which leaves out some of Solana's rejections
   (writable flags, rent exemption, compute and size limits; `core-model/README.md`).
 
@@ -230,10 +228,10 @@ theorem honestSpendIsAccepted_code
     (notL1 : tx.args.extAmount.val ≠ 0)                    -- [finding L1] excluded
     (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) : -- [finding A0] excluded
     withSyscallSpec C in
-    let inputs := toInputs tx
+    ∀ (inputs : Spec.TxInputs), toInputs? tx = some inputs → -- [premise] `tx`, mapped
     ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (witness : Spec.Witness) (k : ℕ),
-      toWorld d rent s = specRun.final →                   -- [premise] nothing changed since the
+      toWorld? d rent s = some specRun.final →             -- [premise] nothing changed since the
                                                            --   spec run's last spec transaction
       specRun.WitnessesFor wit →                           -- [assumption T1]
       Spec.HonestSpend specRun wit inputs witness k →      -- [owner]
@@ -252,7 +250,7 @@ theorem adminsCannotLockWithdrawals_code :
     withSyscallSpec C in
     ∀ (params : Spec.InitParams) (specRun : Spec.Run (Spec.initWorld params))
       (wit : ℕ → Spec.Witness) (spentAmt : ℕ),
-      toWorld d rent s = specRun.final →                   -- [premise] nothing changed since the
+      toWorld? d rent s = some specRun.final →             -- [premise] nothing changed since the
                                                            --   spec run's last spec transaction
       specRun.WitnessesFor wit →                           -- [assumption T1]
       2 ≤ spentAmt →                                       -- [premise] the total of the notes the owner spends
@@ -264,7 +262,7 @@ theorem adminsCannotLockWithdrawals_code :
           ReachesProgram d s tx.accounts tx.args.proof →   -- [owner] the instruction as submitted
           SameRent rent sysvarRent →                       -- [assumption] same rent as the spec
           tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8 → -- [finding A0] excluded
-          let inputs := toInputs tx
+          ∀ inputs, toInputs? tx = some inputs →           -- [premise] `tx`, mapped
           Spec.HonestSpend specRun wit inputs witness k →  -- [owner] everything the owner controls
           witness.inAmt 0 + witness.inAmt 1 = (spentAmt : Spec.F) → -- [premise] it spends `spentAmt`
           inputs.extAmt = -(payout : ℤ) → inputs.f = feeAmount → -- [owner] it uses this split
@@ -326,15 +324,16 @@ theorem liveness_code_nonvacuous
       -- the hypotheses of the section, for the example deployment
       LivenessCodeHypotheses Toy.toyD Toy.toyRent Toy.toyC s
       -- the hypotheses of G3a and G3b for the code about the run
-      ∧ toWorld Toy.toyD Toy.toyRent s = specRun.final
+      ∧ toWorld? Toy.toyD Toy.toyRent s = some specRun.final
       ∧ specRun.WitnessesFor wit
       -- for every way to withdraw 2 lamports
       ∧ ∀ payout feeAmount : ℕ,
         Spec.Goals.WithdrawalWay specRun.final.state.config 2 payout feeAmount →
-        ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ),
-          let inputs := toInputs tx
+        ∃ (tx : TransactTx) (sysvarRent : Option (Nat → U64)) (witness : Spec.Witness) (k : ℕ)
+          (inputs : Spec.TxInputs),
+          toInputs? tx = some inputs
           -- the hypotheses of G3a for the code about the `transact` instruction
-          ReachesProgram Toy.toyD s tx.accounts tx.args.proof ∧ SameRent Toy.toyRent sysvarRent
+          ∧ ReachesProgram Toy.toyD s tx.accounts tx.args.proof ∧ SameRent Toy.toyRent sysvarRent
           ∧ tx.args.extAmount.val ≠ 0 ∧ tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8
           ∧ Spec.HonestSpend specRun wit inputs witness k
           ∧ Spec.LimitsNotHit specRun.final inputs

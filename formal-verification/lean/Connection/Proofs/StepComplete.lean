@@ -2,6 +2,7 @@ import Connection.Proofs.HandlerComplete
 import Connection.Proofs.Transact
 import Connection.Proofs.WellFormed
 import Spec.Statements
+import Connection.Proofs.MapsSucceed
 open Aeneas Aeneas.Std Result PrivacyCash.Model
 
 /-! # Proofs: `transact` accepted through Anchor's `init`s and the runtime
@@ -465,7 +466,7 @@ theorem execTransact_complete
       crypto.syscallsSucceed crypto.keyDecodes a s₁ (rent treeTokenAccountSpace) tree config
       (nullifierAccountsOf d s)
       (nullifierAddrOf d) proof ext fee out1 out2 hshape
-      (wf.storedRoots _ _ hvalid.treeAccount.1) (wf.storedSubtrees _ _ hvalid.treeAccount.1) hdr hwr hmr
+      (wf.storedRoots _ _ hvalid.treeAccount.1).2 (wf.storedSubtrees _ _ hvalid.treeAccount.1) hdr hwr hmr
       ⟨ho.trans hsigSys.1, by rw [hd]; exact hsigSys.2⟩ h64 notL1 notA0 allows
   -- the runtime's lamport check
   let s₂ := s₁.withBalances env'.balances
@@ -715,8 +716,29 @@ theorem transact_complete_square_pf
   rw [hstep]
   exact agrees_eq htx.2
 
-/-- `transact_complete_square_pf` as `transact_complete_except_L1_A0` states it, arguments in
-    its order. -/
+/-- `transact_complete_square_pf`, arguments in `transact_complete_except_L1_A0`'s order, with
+    the total maps. -/
+theorem transact_complete_total_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
+    {sysvarRent : Option (Nat → U64)} {s : State} (hpid : d.programId ≠ systemProgram)
+    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
+    (hashes : HashesAgree d) (crypto : CryptoSucceeds d.crypto C) (runtime : RuntimeFacts rent)
+    (pdas : PdasOnlyByProgram d s) (sameRent : SameRent rent sysvarRent)
+    (signerPlain : SignerIsPlain s tx.accounts) (initialized : Initialized d s)
+    (reachable : Reachable d s) (accounts : AccountsListed d tx.accounts tx.args.proof)
+    (notL1 : tx.args.extAmount.val ≠ 0)
+    (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) :
+    (withSyscallSpec C in Spec.transactPreconditions (toInputs tx) (toWorld d rent s)) →
+      withSyscallSpec C in
+      (match step d s (tx.env sysvarRent) tx.instruction with
+        | .ok (s', _) => toWorld d rent s' = Spec.transactEffects (toInputs tx) (toWorld d rent s)
+        | .error _ => False)
+      ∨ AddressCollision d {tx.args.proof} :=
+  fun hs => or_collision fun hc => transact_complete_square_pf reachable hpid C laws hashes crypto
+    runtime pdas (transactDistinct_of_noCollision (Set.mem_singleton _) hc) sameRent accounts
+    signerPlain initialized notL1 notA0 hs
+
+/-- **2a (proof):** `transact_complete_total_of` with the partial maps: the spec's premise maps the
+    instruction and the state; the new state maps as it is initialized and well-formed. -/
 theorem transact_complete_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
     {sysvarRent : Option (Nat → U64)} {s : State} (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
@@ -728,13 +750,55 @@ theorem transact_complete_of {d : Deployment} {rent : Nat → U64} {tx : Transac
     (notA0 : tx.args.proof.proof_a.val ≠ List.replicate 64 0#u8) :
     SpecAllows C rent s tx →
       withSyscallSpec C in
-      (match step d s (tx.env sysvarRent) tx.instruction with
-        | .ok (s', _) => toWorld d rent s' = Spec.transactEffects (toInputs tx) (toWorld d rent s)
-        | .error _ => False)
-      ∨ AddressCollision d {tx.args.proof} :=
-  fun hs => or_collision fun hc => transact_complete_square_pf reachable hpid C laws hashes crypto
-    runtime pdas (transactDistinct_of_noCollision (Set.mem_singleton _) hc) sameRent accounts
-    signerPlain initialized notL1 notA0 hs
+      TransactComplete d rent tx sysvarRent s ∨ AddressCollision d {tx.args.proof} := by
+  intro hs
+  withSyscallSpec C
+  unfold SpecAllows at hs
+  cases hi : toInputs? tx with
+  | none => rw [hi] at hs; exact hs.elim
+  | some inputs =>
+  cases hw : toWorld? d rent s with
+  | none => rw [hi, hw] at hs; exact hs.elim
+  | some w =>
+  rw [hi, hw] at hs
+  obtain rfl := toInputs?_eq_some hi
+  obtain rfl := toWorld?_eq_some hw
+  rcases transact_complete_total_of hpid C laws hashes crypto runtime pdas sameRent signerPlain
+    initialized reachable accounts notL1 notA0 hs with h | h
+  · left
+    have ⟨_, _, hgen, hrun⟩ := reachable
+    have wf := wf_reachable hgen hrun hpid hashes
+    unfold TransactComplete
+    revert h
+    cases hst : step d s (tx.env sysvarRent) tx.instruction with
+    | error e => intro h; exact h
+    | ok r =>
+      obtain ⟨s', em⟩ := r
+      intro h
+      have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf hst
+      have hi' := transact_initialized wf initialized hst
+      show HoldsMapped d rent tx s s' fun inputs w w' => w' = Spec.transactEffects inputs w
+      unfold HoldsMapped
+      rw [hi, hw, toWorld?_of_initialized rent wf' hi']
+      exact h
+  · exact Or.inr h
+
+
+/-- The spec's preconditions on the total maps, in an initialized, well-formed state, are
+    `SpecAllows`: the preconditions make the public inputs canonical (`canonicalInputs`), so
+    the partial maps succeed. -/
+theorem specAllows_of {d : Deployment} {rent : Nat → U64} {s : State} {tx : TransactTx}
+    (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (wf : WellFormed d s)
+    (hi : Initialized d s)
+    (h : withSyscallSpec C in Spec.transactPreconditions (toInputs tx) (toWorld d rent s)) :
+    SpecAllows C rent s tx := by
+  withSyscallSpec C
+  have hcan : ∀ j, j < 7 → Canonical ((publicInputs tx.args.proof)[j]!) := fun j hj =>
+    ((canonicalEncoding_iff _ _).mp (h.canonicalInputs ⟨j, hj⟩)).1
+  unfold SpecAllows
+  rw [toInputs?_of_canonical tx hcan, toWorld?_of_initialized rent wf hi]
+  exact h
+
 
 /-! ## What the code never accepts (findings L1 and A0) -/
 

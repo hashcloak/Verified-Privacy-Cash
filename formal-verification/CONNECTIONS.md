@@ -57,16 +57,18 @@ soundness assumes only `TransactAssumptions` about it (`REPORT_NOTES.md`).
 Labels say why a hypothesis is fair to assume, as in the spec; definitions in `REVIEWING.md`.
 **asm** is `[assumption]` (the table above). Every theorem also takes `ProgramNotSystem`,
 `HashesAgree`, the syscall contracts and `PairingLaws` (asm); the table lists only what it adds.
+The maps into the spec are partial (`toWorld?`, `toInputs?`, …: `none` where a code value has no
+spec counterpart); every claim includes that the maps it uses succeed.
 
 | Theorem | Says | Adds | Non-vacuity |
 |---|---|---|---|
-| `transact_sound` | if `step` accepts a `transact` instruction, the spec's `transact` holds | code run (premise); `RentIsPositive`, `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
+| `transact_sound` | if `step` accepts a `transact` instruction, it and both states map, and the spec's `transact` holds (`TransactHolds`) | code run (premise); `RentIsPositive`, `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
 | `run_sound` | `initialize` starts the run (`InitializeStarts`); the code run after it, cut and mapped field by field, is a `Spec.Run`; 1a's claim at every `transact` instruction; every other step allowed (`SplitRun.others`); or the program is not initialized | code run (premise); `TransactAssumptionsInRun` (`TransactAssumptions` per `transact` instruction), `SameRentInRun` (asm) | `connection_nonvacuous`, `donation_nonvacuous`, `admin_change_nonvacuous` |
 | `transact_complete_except_L1_A0` | what the spec allows, `step` accepts, ending in the spec's `transactEffects` | code run, program initialized, `AccountsListed` (premise); `CryptoSucceeds`, `RuntimeFacts`, `PdasOnlyByProgram`, `SameRent` (asm); `SignerIsPlain` (design); not L1, A0 (finding) | `transact_complete_nonvacuous` |
 | `run_complete_except_L1_A0` | every spec run is a code run under the same map (up to its last spec transaction), with `initialize` starting it; the spec's `transact` at every `transact` instruction; every other step allowed (`SplitRun.others`) | the deployment's pool (premise); `CryptoSucceeds`, `RuntimeFacts` (asm); no L1, A0 (finding) | `run_complete_nonvacuous` |
 | G1a–d, G5a–b `_code` | the goal holds of the code run's spec run (`IsSpecRunOf`) | as `run_sound`; program initialized (premise) | `connection_nonvacuous`, `admin_change_nonvacuous` |
-| G2a, G4a–b `_code` | the goal holds of every accepted `transact` instruction | code run + accepted step (premise); `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
-| `honestSpendIsAccepted_code` (G3a) | an honest spend is accepted, or a hash break | as `transact_complete`; nothing since the spec run's last spec transaction (premise); T1 (asm); `HonestSpend` (owner); `LimitsNotHit` (limit) | `liveness_code_nonvacuous` |
+| G2a, G4a–b `_code` | every accepted `transact` instruction and its states map, and the goal holds of them (`HoldsMapped`) | code run + accepted step (premise); `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
+| `honestSpendIsAccepted_code` (G3a) | an honest spend is accepted, or a hash break | as `transact_complete`; `tx` maps to the spec transaction (`toInputs? tx = some inputs`) and nothing changed since the spec run's last spec transaction (`toWorld? s = some r.final`) (premise); T1 (asm); `HonestSpend` (owner); `LimitsNotHit` (limit) | `liveness_code_nonvacuous` |
 | `adminsCannotLockWithdrawals_code` (G3b) | a withdrawal of `spentAmt ≥ 2` exists, half reaches the recipient, and is accepted | as G3a; no L1 (cannot arise); fewer limits | `liveness_code_nonvacuous` |
 
 The completeness and G3 non-vacuity statements take a 64-bit `usize` (unprovable in Lean). The

@@ -96,6 +96,14 @@ def MappedStep.AllowedBetweenTransacts : MappedStep → Prop
   | ⟨_, .initialize .., _⟩ => False
   | ⟨_, .tx _, _⟩ => False
 
+/-- `step.AllowedBetweenTransacts d rent`: the step `step` of a code run, mapped
+    (`toMappedStep?`), is allowed between spec transactions; false if it has no mapping. -/
+def RunStep.AllowedBetweenTransacts (step : RunStep) (d : CodeModel.Deployment)
+    (rent : Nat → U64) : Prop :=
+  match toMappedStep? d rent step with
+  | some st => st.AllowedBetweenTransacts
+  | none => False
+
 /-! ## One `transact` instruction: the code's result compared with the spec
 
 Both definitions run the Code Model's `step` on a `transact` instruction and compare the result
@@ -106,16 +114,32 @@ with the spec. They differ in what they require:
   preconditions are not part of it: completeness assumes them (`SpecAllows`).
 `transact_sound` and `transact_complete_except_L1_A0` claim them. -/
 
+/-- `HoldsMapped d rent tx before after P`: `P` holds of the `transact` instruction `tx` and the
+    chain states `before` and `after`, all three mapped into the spec (`toInputs?`, `toWorld?`);
+    false if one of them has no mapping. -/
+def HoldsMapped (d : CodeModel.Deployment) (rent : Nat → U64) (tx : TransactTx)
+    (before after : CodeModel.State) (P : Spec.TxInputs → Spec.World → Spec.World → Prop) :
+    Prop :=
+  match toInputs? tx, toWorld? d rent before, toWorld? d rent after with
+  | some inputs, some w, some w' => P inputs w w'
+  | _, _, _ => False
+
+/-- `TransactHolds d rent tx before after`: the spec's `transact` holds for the `transact`
+    instruction `tx` from the chain state `before` to `after`, all three mapped; false if one of
+    them has no mapping. -/
+def TransactHolds (d : CodeModel.Deployment) (rent : Nat → U64) (tx : TransactTx)
+    (before after : CodeModel.State) : Prop :=
+  HoldsMapped d rent tx before after Spec.transact
+
 /-- `TransactSound d rent tx sysvarRent oldState`: if the Code Model's `step` accepts `tx` in
     `oldState`, the spec's `transact` holds for it, mapped. -/
 def TransactSound (d : CodeModel.Deployment) (rent : Nat → U64) (tx : TransactTx)
     (sysvarRent : Option (Nat → U64)) (oldState : CodeModel.State) : Prop :=
   -- Run the Code Model's `step` on `tx` in `oldState`.
   match CodeModel.step d oldState (tx.env sysvarRent) tx.instruction with
-  -- If it accepts, with new chain state `newState`: the spec's `transact` holds for `tx`,
-  -- mapped, from `oldState` to `newState`, mapped.
-  | .ok (newState, _logs) =>
-      Spec.transact (toInputs tx) (toWorld d rent oldState) (toWorld d rent newState)
+  -- If it accepts, with new chain state `newState`: the spec's `transact` holds from `oldState`
+  -- to `newState`, all mapped.
+  | .ok (newState, _logs) => TransactHolds d rent tx oldState newState
   -- If it rejects: nothing is required.
   | .error _ => True
 
@@ -127,9 +151,9 @@ def TransactComplete (d : CodeModel.Deployment) (rent : Nat → U64) (tx : Trans
   -- Run the Code Model's `step` on `tx` in `oldState`.
   match CodeModel.step d oldState (tx.env sysvarRent) tx.instruction with
   -- If it accepts, with new chain state `newState`: `newState`, mapped, is the spec's world after
-  -- `tx`, mapped, from `oldState`, mapped.
+  -- `tx` from `oldState`, all mapped (false if one has no mapping).
   | .ok (newState, _logs) =>
-      toWorld d rent newState = Spec.transactEffects (toInputs tx) (toWorld d rent oldState)
+      HoldsMapped d rent tx oldState newState fun inputs w w' => w' = Spec.transactEffects inputs w
   -- If it rejects: this never holds, as `step` must accept.
   | .error _ => False
 
@@ -148,25 +172,32 @@ structure NotInitialized (d : CodeModel.Deployment) (steps : List RunStep)
   /-- The program holds no accounts in `sₙ`. -/
   noAccounts : NoProgramAccounts d sₙ
 
+/-- `StartsFrom params w`: the world `w`, right after `initialize`, starts a spec run from
+    `initWorld params`. -/
+structure StartsFrom (params : Spec.InitParams) (w : Spec.World) : Prop where
+  /-- `params.balances` match the balances of `w`, except at the three accounts `initialize`
+      creates (the pool, the tree's account and the config's account). `initWorld` sets these
+      three balances to their rents and ignores `params.balances` there; `start` checks them
+      instead. -/
+  balances : ∀ x, x ≠ params.pool → x ≠ params.treeAccount → x ≠ params.configAccount →
+    params.balances x = w.balances x
+  /-- `w` is `initWorld params`, up to a change of balances that an outside action could make
+      (`AllowedChange`, with no admin changes). SOL may already sit at the three addresses
+      `initialize` creates: `initWorld` gives each exactly its rent, while the code keeps what
+      was already there. -/
+  start : AllowedChange (Spec.initWorld params) [] w
+
 /-- `InitializeStarts d rent init params`: the `initialize` instruction `init` starts a spec run
-    from `initWorld params`, mapped (`toMappedStep`). -/
+    from `initWorld params`, mapped. -/
 structure InitializeStarts (d : CodeModel.Deployment) (rent : Nat → U64) (init : RunStep)
     (params : Spec.InitParams) : Prop where
   /-- `params` are this deployment's. -/
   deployment : params.deploymentData = toDeploymentData d rent
   /-- `init` is `initialize`, by `params.initializer`, signed by `params.signers`. -/
-  kind : (toMappedStep d rent init).kind = .initialize params.initializer params.signers
-  /-- `params.balances` match the balances right after `init`, except at the three accounts
-      `initialize` creates (the pool, the tree's account and the config's account).
-      `initWorld` sets these three balances to their rents and ignores `params.balances` there;
-      `start` checks them instead. -/
-  balances : ∀ x, x ≠ params.pool → x ≠ params.treeAccount → x ≠ params.configAccount →
-    params.balances x = (toMappedStep d rent init).after.balances x
-  /-- The world right after `init` is `initWorld params`, up to a change of balances that an
-      outside action could make (`AllowedChange`, with no admin changes). SOL may already sit
-      at the three addresses `initialize` creates: `initWorld` gives each exactly its rent,
-      while the code keeps what was already there. -/
-  start : AllowedChange (Spec.initWorld params) [] (toMappedStep d rent init).after
+  kind : toMappedStepKind? d init = some (.initialize params.initializer params.signers)
+  /-- The chain state right after `init` maps to a world `w` (`toWorld?`) that starts the spec
+      run (`StartsFrom`). -/
+  start : ∃ w, toWorld? d rent init.after = some w ∧ StartsFrom params w
 
 /-- `specRun.IsSpecRunOf d rent steps`: `specRun` is the code run `steps`, mapped: parts (1),
     (2) and (3)(i) of `run_sound`'s spec-run case. It names the spec run that the `_code` goals
@@ -179,9 +210,9 @@ def _root_.Spec.Run.IsSpecRunOf {params : Spec.InitParams}
     ∧ (∀ step ∈ preInit, step.event = .env)
     ∧ InitializeStarts d rent init params
     ∧ let split := splitAtTransacts run
-      specRun.txs = split.specTxs
-      ∧ specRun.ws = split.specWorlds d rent params
-      ∧ specRun.updatedValues = split.specUpdatedValues d rent params
+      split.specTxs? = some specRun.txs
+      ∧ (∀ j, split.specWorlds? d rent params j = some (specRun.ws j))
+      ∧ (∀ j, split.specUpdatedValues? d rent params j = some (specRun.updatedValues j))
 
 end
 
@@ -192,15 +223,17 @@ The premise of completeness (`transact_complete_except_L1_A0`). -/
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2] [CommGroup GT]
 
-/-- `SpecAllows C rent s tx`: every precondition of the spec's `transact` holds for `tx`'s
-    inputs (`toInputs tx`) in the world `toWorld d rent s`, with the spec instantiated by the
+/-- `SpecAllows C rent s tx`: every precondition of the spec's `transact` holds for `tx` in the
+    chain state `s`, both mapped (false if one has no mapping), with the spec instantiated by the
     syscalls and the program's key. -/
 def SpecAllows {d : CodeModel.Deployment}
     (C : CodeModel.AltBn128Contracts d.crypto.altBn128 G1 G2 GT) [Spec.PoseidonHashes] [Spec.Sha]
     (rent : Nat → U64) (s : CodeModel.State)
     (tx : TransactTx) : Prop :=
   withSyscallSpec C in
-  Spec.transactPreconditions (toInputs tx) (toWorld d rent s)
+  match toInputs? tx, toWorld? d rent s with
+  | some inputs, some w => Spec.transactPreconditions inputs w
+  | _, _ => False
 
 end
 

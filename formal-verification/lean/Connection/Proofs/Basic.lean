@@ -46,7 +46,9 @@ theorem canonical_def (b : Std.Array U8 32#usize) : Canonical b ↔ beNat b < bn
   rw [Canonical, natOfBE_toBytes_arr]; rfl
 
 theorem toPubkey_def (k : Pubkey) : toPubkey k = BitVec.ofNat 256 (leNatOfList k.val) := by
-  rw [toPubkey, natOfLE_toBytes_leNat]
+  apply BitVec.eq_of_toNat_eq
+  have h : (toPubkey k).toNat = Spec.natOfLE (toBytes k.val) := rfl
+  rw [h, BitVec.toNat_ofNat, ← natOfLE_toBytes_leNat, Nat.mod_eq_of_lt (h ▸ (toPubkey k).isLt)]
 
 /-- `toSlice bs`: the spec's bytes as a code slice (empty if too long, which no real
     transaction is). -/
@@ -109,6 +111,14 @@ theorem CodeRun.split {d : Deployment} {s₀ sₙ : State} {earlier later : List
     | cons he hrest =>
       obtain ⟨h1, h2, h3⟩ := ih hrest
       exact ⟨.cons he h1, h2, h3⟩
+
+/-- Two code runs, one after the other, are a code run. -/
+theorem CodeRun.append {d : Deployment} {s s' s'' : State} {steps₁ steps₂ : List RunStep}
+    (h₁ : CodeRun d s steps₁ s') (h₂ : CodeRun d s' steps₂ s'') :
+    CodeRun d s (steps₁ ++ steps₂) s'' := by
+  induction h₁ with
+  | nil => exact h₂
+  | cons he _ ih => exact .cons he (ih h₂)
 
 /-- `eventsOf steps`: the events of the steps `steps`, in order (the Code Model's `Run` is over
     events). -/

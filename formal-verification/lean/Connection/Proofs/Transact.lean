@@ -114,9 +114,9 @@ theorem balanceDelta_noRent (inputs : Spec.TxInputs) (W : Spec.World)
 
 /-! ## Nullifier accounts and their addresses -/
 
-theorem toArray_toBytes {n : Usize} (a : Std.Array U8 n) : toArray n (toBytes a.val) = some a := by
+theorem toArray?_toBytes {n : Usize} (a : Std.Array U8 n) : toArray? n (toBytes a.val) = some a := by
   have hl : (toBytes a.val).length = n.val := by simp [toBytes]
-  simp only [toArray, dif_pos hl, Option.some.injEq]
+  simp only [toArray?, dif_pos hl, Option.some.injEq]
   apply (Std.Array.eq_iff _ _).mpr
   simp only [Std.Array.from_val, toBytes, List.map_map]
   conv_rhs => rw [← List.map_id a.val]
@@ -125,7 +125,7 @@ theorem toArray_toBytes {n : Usize} (a : Std.Array U8 n) : toArray n (toBytes a.
 theorem nullifierAddrOf_bytes (d : Deployment) (n : Pubkey) :
     nullifierAddrOf d 0 (toBytes n.val) = toPubkey (d.pda (nullifier0Seeds n)) ∧
     nullifierAddrOf d 1 (toBytes n.val) = toPubkey (d.pda (nullifier1Seeds n)) := by
-  simp [nullifierAddrOf, Deployment.nullifierAddress, toArray_toBytes]
+  simp [nullifierAddrOf, Deployment.nullifierAddress, toArray?_toBytes]
 
 /-- The spec's addresses of a `transact`'s two new nullifier accounts are the code's PDAs. -/
 theorem newNullifierAccount_toWorld (d : Deployment) (rent : Nat → U64) (s : State)

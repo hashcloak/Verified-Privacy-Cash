@@ -10,9 +10,7 @@ one lemma for each kind of such step, and one for a whole code run (`others_allo
 
 namespace Connection
 
-section
-variable [Spec.PoseidonHashes] [Spec.Sha] [Spec.Groups] [AddCommGroup Spec.G1]
-  [Module Spec.F Spec.G1] [CommGroup Spec.GT] [Spec.Pairing] [Spec.Deployment]
+variable [Spec.PoseidonHashes] [Spec.Sha]
 
 /-- An accepted `update_deposit_limit` is allowed. -/
 theorem updateDepositLimit_allowed {d : Deployment}
@@ -45,46 +43,57 @@ theorem outsideAction_allowed {d : Deployment}
   have ⟨hw, ha⟩ := env_between (rent := rent) outside hi
   ⟨ha, hw⟩
 
-/-- **In a code run from an initialized state, every step other than a `transact` instruction is
-    allowed.** Each step keeps the state well-formed and initialized, and `initialize` cannot run
-    again. -/
-theorem others_allowed {d : Deployment} {rent : Nat → U64} (hpid : d.programId ≠ systemProgram)
+/-- **Along a code run from an initialized, well-formed state, every step is accepted from and
+    leads to an initialized, well-formed state.** `initialize` cannot run again. -/
+theorem along_initialized {d : Deployment} (hpid : d.programId ≠ systemProgram)
     (hashes : HashesAgree d) {s s' : State} {steps : List RunStep} (hrun : CodeRun d s steps s') :
     WellFormed d s → Initialized d s →
-      ∀ x ∈ steps, x.asTransact? = none → (toMappedStep d rent x).AllowedBetweenTransacts := by
+      ∀ x ∈ steps, (WellFormed d x.before ∧ Initialized d x.before) ∧
+        (WellFormed d x.after ∧ Initialized d x.after) ∧ EventStep d x.before x.event x.after := by
   induction hrun with
   | nil => intro _ _ x hx; cases hx
   | @cons s₀ s₁ sₙ ev rest he _ ih =>
     intro wf hi
-    -- the first step keeps the state well-formed and initialized, and is allowed
-    have first : WellFormed d s₁ ∧ Initialized d s₁ ∧
-        ((⟨s₀, ev, s₁⟩ : RunStep).asTransact? = none →
-          (toMappedStep d rent ⟨s₀, ev, s₁⟩).AllowedBetweenTransacts) := by
+    -- the first step keeps the state well-formed and initialized
+    have next : WellFormed d s₁ ∧ Initialized d s₁ := by
       cases ev with
-      | env => exact ⟨wf_envStep wf he, env_initialized he hi, fun _ => outsideAction_allowed hi he⟩
+      | env => exact ⟨wf_envStep wf he, env_initialized he hi⟩
       | program tx ix em =>
         obtain ⟨hstep, -⟩ := he
-        have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf hstep
+        refine ⟨wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf hstep, ?_⟩
         cases ix with
         | «initialize» a => exact (initialized_no_initialize hpid hi hstep).elim
         | updateDepositLimit a l =>
           obtain ⟨s₂, h1, h2⟩ := PrivacyCash.Model.Except.bind_ok hstep
           cases h2
-          exact ⟨wf', (udl_between (rent := rent) wf hi h1).1,
-            fun _ => updateDepositLimit_allowed wf hi hstep⟩
+          exact (udl_between (rent := fun _ => 0#u64) wf hi h1).1
         | updateGlobalConfig a dep wd m =>
           obtain ⟨s₂, h1, h2⟩ := PrivacyCash.Model.Except.bind_ok hstep
           cases h2
-          exact ⟨wf', (ugc_between (rent := rent) wf hi h1).1,
-            fun _ => updateGlobalConfig_allowed wf hi hstep⟩
-        | transact a proof ext fee out1 out2 =>
-          exact ⟨wf', transact_initialized wf hi hstep,
-            fun h => by simp [RunStep.asTransact?] at h⟩
-    intro x hx hnt
+          exact (ugc_between (rent := fun _ => 0#u64) wf hi h1).1
+        | transact a proof ext fee out1 out2 => exact transact_initialized wf hi hstep
+    intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact first.2.2 hnt
-    · exact ih first.1 first.2.1 x hx hnt
+    · exact ⟨⟨wf, hi⟩, next, he⟩
+    · exact ih next.1 next.2 x hx
 
-end
+/-- **In a code run from an initialized state, every step other than a `transact` instruction is
+    allowed.** -/
+theorem others_allowed {d : Deployment} {rent : Nat → U64} (hpid : d.programId ≠ systemProgram)
+    (hashes : HashesAgree d) {s s' : State} {steps : List RunStep} (hrun : CodeRun d s steps s')
+    (wf : WellFormed d s) (hi : Initialized d s) :
+    ∀ x ∈ steps, x.asTransact? = none → (toMappedStep d rent x).AllowedBetweenTransacts := by
+  intro x hx hnt
+  obtain ⟨⟨wfb, hib⟩, -, hev⟩ := along_initialized hpid hashes hrun wf hi x hx
+  rcases x with ⟨b, ev, af⟩
+  cases ev with
+  | env => exact outsideAction_allowed hib hev
+  | program tx ix em =>
+    obtain ⟨hstep, -⟩ := hev
+    cases ix with
+    | «initialize» a => exact (initialized_no_initialize hpid hib hstep).elim
+    | updateDepositLimit a l => exact updateDepositLimit_allowed wfb hib hstep
+    | updateGlobalConfig a dep wd m => exact updateGlobalConfig_allowed wfb hib hstep
+    | transact a proof ext fee out1 out2 => simp [RunStep.asTransact?] at hnt
 
 end Connection

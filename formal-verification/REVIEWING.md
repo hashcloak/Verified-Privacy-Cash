@@ -39,15 +39,15 @@ flowchart TB
 
 **What is proved: two connection theorems.**
 
-1. `transact_sound`, one transaction. `toWorld` maps a chain state to a spec world;
-   `toInputs` maps a `transact` as sent (`TransactTx`) to the spec's transaction inputs.
+1. `transact_sound`, one transaction. `toWorld?` maps a chain state to a spec world;
+   `toInputs?` maps a `transact` as sent (`TransactTx`) to the spec's transaction inputs.
    Whenever the code accepts a `transact`, the spec's `transact` relates the two mapped worlds:
 
 $$
 \begin{array}{cccl}
 {\color{#0969da} s} & {\color{#0969da} \xrightarrow{\quad \mathrm{step}(\mathit{tx}) \quad}} & {\color{#0969da} s'} & \qquad {\color{#0969da} \textsf{(code model)}} \\[6pt]
-\Big\downarrow{\scriptstyle \mathrm{toWorld}} & & \Big\downarrow{\scriptstyle \mathrm{toWorld}} & \\[6pt]
-{\color{#1a7f37} \mathrm{toWorld}(s)} & {\color{#1a7f37} \xrightarrow{\quad \mathrm{transact}(\mathrm{toInputs}(\mathit{tx})) \quad}} & {\color{#1a7f37} \mathrm{toWorld}(s')} & \qquad {\color{#1a7f37} \textsf{(Lean spec)}}
+\Big\downarrow{\scriptstyle \mathrm{toWorld?}} & & \Big\downarrow{\scriptstyle \mathrm{toWorld?}} & \\[6pt]
+{\color{#1a7f37} \mathrm{toWorld?}(s)} & {\color{#1a7f37} \xrightarrow{\quad \mathrm{transact}(\mathrm{toInputs?}(\mathit{tx})) \quad}} & {\color{#1a7f37} \mathrm{toWorld?}(s')} & \qquad {\color{#1a7f37} \textsf{(Lean spec)}}
 \end{array}
 $$
 
@@ -59,8 +59,8 @@ $$
 $$
 \begin{array}{cccccccccl}
 {\color{#0969da} \mathrm{genesis}} & {\color{#0969da} \xrightarrow{\ \mathrm{initialize}\ }} & {\color{#0969da} s_0} & {\color{#0969da} \xrightarrow{\ e_1\ }} & {\color{#0969da} s_1} & {\color{#0969da} \xrightarrow{\ e_2\ }} & {\color{#0969da} \cdots} & {\color{#0969da} \xrightarrow{\ e_n\ }} & {\color{#0969da} s_n} & \qquad {\color{#0969da} \textsf{(code model)}} \\[6pt]
-& & \Big\downarrow{\scriptstyle \mathrm{toWorld}} & & \Big\downarrow{\scriptstyle \mathrm{toWorld}} & & & & \Big\downarrow{\scriptstyle \mathrm{toWorld}} & \\[6pt]
-& & {\color{#1a7f37} \mathrm{initWorld}} & {\color{#1a7f37} \xrightarrow{\ \mathrm{spec}\ }} & {\color{#1a7f37} \mathrm{toWorld}(s_1)} & {\color{#1a7f37} \xrightarrow{\ \mathrm{spec}\ }} & {\color{#1a7f37} \cdots} & {\color{#1a7f37} \xrightarrow{\ \mathrm{spec}\ }} & {\color{#1a7f37} \mathrm{toWorld}(s_n)} & \qquad {\color{#1a7f37} \textsf{(Lean spec)}}
+& & \Big\downarrow{\scriptstyle \mathrm{toWorld?}} & & \Big\downarrow{\scriptstyle \mathrm{toWorld?}} & & & & \Big\downarrow{\scriptstyle \mathrm{toWorld?}} & \\[6pt]
+& & {\color{#1a7f37} \mathrm{initWorld}} & {\color{#1a7f37} \xrightarrow{\ \mathrm{spec}\ }} & {\color{#1a7f37} \mathrm{toWorld?}(s_1)} & {\color{#1a7f37} \xrightarrow{\ \mathrm{spec}\ }} & {\color{#1a7f37} \cdots} & {\color{#1a7f37} \xrightarrow{\ \mathrm{spec}\ }} & {\color{#1a7f37} \mathrm{toWorld?}(s_n)} & \qquad {\color{#1a7f37} \textsf{(Lean spec)}}
 \end{array}
 $$
 
@@ -126,8 +126,8 @@ says?
   `Hypotheses.lean`. Any other condition is suspect: it may hide a difference.
 - *Completeness* (`transact_complete_except_L1_A0`): does it exclude only L1 and A0, and as
   narrowly as the counterexamples in `Findings.lean`? Is its conclusion the code model's own
-  `step`, its new state read through `toWorld`, compared with the spec's `transactEffects` from
-  the same world as soundness (`SpecAllows`, `toWorld`)?
+  `step`, its new state read through `toWorld?`, compared with the spec's `transactEffects` from
+  the same world as soundness (`SpecAllows`, `toWorld?`)?
 - *Non-vacuity* (`NonVacuityStatements.lean`). The conjuncts must be exactly the hypotheses of the theorem they cover,
   none dropped or weakened.
 
@@ -154,18 +154,24 @@ says?
   the seeds the program uses?
 
 **`Mapping.lean`**
-- Do the maps match the program? Field elements big-endian and read mod p; addresses
-  little-endian; nullifier accounts count as 0 in balances (`s.lamports`).
+- Do the maps match the program? Field elements big-endian; addresses little-endian; nullifier
+  accounts count as 0 in balances (`s.lamports`).
+- Does each partial map (`toF?`, `toTree?`, `toWorld?`, `toInputs?`, `toMappedStepKind?`) return
+  `none` exactly where a code value has no spec counterpart (bytes ≥ p, a root index ≥ 100, no
+  tree or config at its address)? The theorems claim the maps succeed, so nothing is read mod p
+  or defaulted.
 - Is the spec's verifying key the program's (`programKey`)?
-- Does `toMappedStepKind` map every kind of event to the right kind of step, with the right
-  spec transaction or admin change? `toMappedStep` adds the worlds right before and after
-  (`toWorld`).
+- Does `toMappedStepKind?` map every kind of event to the right kind of step, with the right
+  spec transaction or admin change? `toMappedStep?` adds the worlds right before and after
+  (`toWorld?`).
 
 **`ConnectionVocabulary.lean`**
 - `MappedStep.AllowedBetweenTransacts`: is it the spec's rule for each kind of step between spec
   transactions (`AllowedChange` with exactly the admin change; never `initialize` or a spec
-  transaction)? `InitializeStarts`: do its fields fix every data field of `Spec.InitParams` that
+  transaction)? `InitializeStarts` (with `StartsFrom`): do its fields fix every data field of `Spec.InitParams` that
   `initWorld` reads by the code?
+- `HoldsMapped`, `TransactHolds`, `RunStep.AllowedBetweenTransacts`: does each fail when a map
+  fails, so that the claims include that the maps succeed?
 - `TransactSound`, `TransactComplete`: are they 1a's and 2a's claims, word for word?
 - `run_sound`, `IsSpecRunOf`: is each existential (`preInit`, `init`, `run`, `params`,
   `specRun`) fixed by the code run?
@@ -173,8 +179,8 @@ says?
 **`Mapping.lean`, the map of a code run**
 - `SplitRun.join` and `SplitRun.others`: does `splitAtTransacts_correct` say that the split is
   the code run, cut at its `transact` instructions?
-- `SplitRun.specTxs`, `SplitRun.specWorlds`, `SplitRun.specUpdatedValues`: does each map the
-  split into its field of `Spec.Run` with 1a's maps (`toInputs`, `toWorld`)? What they drop is
+- `SplitRun.specTxs?`, `SplitRun.specWorlds?`, `SplitRun.specUpdatedValues?`: does each map the
+  split into its field of `Spec.Run` with 1a's maps (`toInputs?`, `toWorld?`)? What they drop is
   listed in the section's docstring.
 
 **Core-model, which the theorems trust**

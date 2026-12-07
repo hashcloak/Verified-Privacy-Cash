@@ -903,8 +903,8 @@ theorem transact_sound_step_pf {d : Deployment} {rent : Nat → U64} {s : State}
       txAssumptions newAddressesDiffer sameRent
   | .error _ => trivial
 
-/-- `transact_sound_step_pf` as `transact_sound` states it, arguments in its order. -/
-theorem transact_sound_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
+/-- `transact_sound_step_pf`, arguments in `transact_sound`'s order, with the total maps. -/
+theorem transact_sound_total_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}
     {sysvarRent : Option (Nat → U64)} {s : State} (hpid : d.programId ≠ systemProgram)
     (C : AltBn128Contracts d.crypto.altBn128 G1 G2 GT) (laws : PairingLaws C.e)
     (hashes : HashesAgree d) (rentPositive : RentIsPositive rent)

@@ -33,12 +33,21 @@ slot. The signer pays each new account only what its address is missing to hold 
 pre-funded addresses and payments into nullifier accounts are ordinary balance changes.
 `transact_sound` excludes no Solana detail.
 
+**The maps lose nothing they are applied to.** The maps from code values into the spec are
+partial (`toF?`, `toTree?`, `toWorld?`, `toInputs?`, …): they return `none` where a code value has
+no spec counterpart (bytes ≥ p, a root index ≥ 100, no tree or config at its address), and every
+claim includes that they succeed. So no claim reads a value mod p or a default: if the code ever
+stored a root ≥ p or accepted a public input ≥ p, soundness would fail. One map runs the other
+way and keeps a default: `nullifierAddrOf` (inside `toDeploymentData`) gives address 0 to bytes
+that are not 32 long, because the spec's `nullifierAddr` is a total function. No code nullifier
+has such bytes; whether the spec ever reads that value is a question about the spec alone.
+
 **The spec run is the code run, mapped.** `run_sound` cuts the code run at its `transact`
-instructions and maps it field by field into a `Spec.Run` (`SplitRun.specTxs`,
-`SplitRun.specWorlds`, `SplitRun.specUpdatedValues`) and concludes that the result is
+instructions and maps it field by field into a `Spec.Run` (`SplitRun.specTxs?`,
+`SplitRun.specWorlds?`, `SplitRun.specUpdatedValues?`) and concludes that the result is
 a spec run: its start parameters are taken from the code run's `initialize` instruction, its
 spec transactions are the code run's `transact` instructions with the worlds around each
-(`toWorld` of the chain states), and its admin changes are the code run's admin instructions with
+(`toWorld?` of the chain states), and its admin changes are the code run's admin instructions with
 the signers of their Solana transactions, in order. It also states 1a's claim at every
 `transact` instruction, from the world right before it to the world right after it, and checks
 every other step on its own (`SplitRun.others`), so every intermediate world is checked too. Being a spec run, it obeys the spec's rules on these mapped
