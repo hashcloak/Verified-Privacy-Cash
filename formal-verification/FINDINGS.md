@@ -3,7 +3,6 @@
 | ID | Title | Severity |
 |---|---|---|
 | L1 | Documented internal transfers are rejected | Low |
-| F7 | A root can be evicted before an honest proof lands | Informational |
 | A0 | The verifier mixes two encodings of a curve point | Informational |
 
 ## L1. Documented internal transfers are rejected
@@ -16,17 +15,6 @@ account and weakens privacy.
 
 Recommendation: accept an external amount of zero in `check_public_amount`, with the fee paid
 from the pool, or remove internal transfers from the documentation.
-
-## F7. A root can be evicted before an honest proof lands
-
-A proof is accepted only if its Merkle root is among the last 100 roots. Each transaction
-adds two roots, so a root stays valid for about 50 transactions. Anyone who sends that many
-transactions while an honest user's transaction is in flight makes it fail. No funds are at
-risk: the user can prove against a newer root and retry, and each blocking attempt costs the
-attacker about 50 transactions.
-
-A larger window narrows this. Note that proving against an old root reveals that the note is
-older than that root, which shrinks its anonymity set.
 
 ## A0. The verifier mixes two encodings of a curve point
 

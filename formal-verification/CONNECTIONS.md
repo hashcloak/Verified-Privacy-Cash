@@ -1,6 +1,6 @@
 # Connection: where it stands
 
-`lean/Connection/` proves that the code model (`core-model/`) behaves as the spec
+`lean/Connection/` proves that the Code Model (`core-model/`) behaves as the spec
 (`lean/Spec/`) says. This page answers three questions: what is proved, what you must trust for
 it to mean something, and what differences were found. How to review: `REVIEWING.md`.
 
@@ -22,22 +22,22 @@ it to mean something, and what differences were found. How to review: `REVIEWING
 Every result ends in "… or an address collision occurs" (a SHA-256 collision between two
 derived addresses), as the spec's results end in a hash break. Collisions are not assumed away.
 
-Not covered: Solana rejections that core-model leaves out (writable flags, rent exemption,
-compute and size limits; `core-model/README.md`), so "accepted" means accepted by core-model's
+Not covered: Solana rejections that the Code Model leaves out (writable flags, rent exemption,
+compute and size limits; `core-model/README.md`), so "accepted" means accepted by the Code Model's
 `step`. For G3: a transfer or admin change after the spec run's last spec transaction.
 
 ## What you must trust
 
-The spec's own assumptions T0–T3 (`Spec/Statements.lean`), core-model's
+The spec's own assumptions T0–T3 (`Spec/Statements.lean`), the Code Model's
 (`core-model/README.md`), and these. **S** = soundness needs it, **C** = only completeness and
 G3 need it.
 
 | Assumption | Says | Why it holds | |
 |---|---|---|---|
 | `ProgramNotSystem` | the program is not the System Program | nothing can be deployed at that address | S |
-| `HashesAgree` | the spec's `H2` and `sha256` are the program's Poseidon (on canonical inputs) and SHA-256 | the spec leaves them abstract; this picks the real ones | S |
+| `HashesAgree` | the spec's `H2` and `sha256` are the program's Poseidon (on field elements, `toF?`) and SHA-256 | the spec leaves them abstract; this picks the real ones | S |
 | `SameRent` | the Solana transaction sees the rent the spec uses | the spec has one rent constant (by design) | S |
-| syscall contracts, `PairingLaws` | what the `alt_bn128` syscalls return means; `e(−a, b) = e(a, b)⁻¹` | core-model's contracts; bilinearity | S |
+| syscall contracts, `PairingLaws` | what the `alt_bn128` syscalls return means; `e(−a, b) = e(a, b)⁻¹` | the Code Model's contracts; bilinearity | S |
 | `TransactAssumptions.pdasDoNotSign` | no derived address signs a Solana transaction | a derived address has no private key | S |
 | `TransactAssumptions.distinctNullifiers` | an accepted proof's two input nullifiers differ | only the circuit checks this; the program does not | S |
 | `CryptoSucceeds` | Poseidon and the syscalls return a value on valid input; the key's G2 points decode | `light-poseidon` and Solana's syscalls fail only on invalid input | C |
@@ -46,7 +46,7 @@ G3 need it.
 | `PdasOnlyByProgram` | only the program creates accounts at its derived addresses | creating one needs the address's signature | C |
 | `SignerIsPlain` (by design) | the signer is a system account with no data | the spec does not model owners; on Solana only such an account pays | C |
 
-Double-spend protection also rests on core-model's `EnvStep`: no outside action changes a
+Double-spend protection also rests on the Code Model's `EnvStep`: no outside action changes a
 program account's owner or data.
 
 No assumption bounds the sender's data (`TransactTx`: signers, accounts, proof, amounts, outputs):
@@ -54,7 +54,8 @@ soundness assumes only `TransactAssumptions` about it (`REPORT_NOTES.md`).
 
 ## Theorems
 
-Labels say why a hypothesis is fair to assume, as in the spec; definitions in `REVIEWING.md`.
+Labels say why a hypothesis is fair to assume; they are defined in `ConnectionTheorems.lean`
+("Reading the theorems").
 **asm** is `[assumption]` (the table above). Every theorem also takes `ProgramNotSystem`,
 `HashesAgree`, the syscall contracts and `PairingLaws` (asm); the table lists only what it adds.
 The maps into the spec are partial (`toWorld?`, `toInputs?`, …: `none` where a code value has no
@@ -63,9 +64,9 @@ spec counterpart); every claim includes that the maps it uses succeed.
 | Theorem | Says | Adds | Non-vacuity |
 |---|---|---|---|
 | `transact_sound` | if `step` accepts a `transact` instruction, it and both states map, and the spec's `transact` holds (`TransactHolds`) | code run (premise); `RentIsPositive`, `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
-| `run_sound` | `initialize` starts the run (`InitializeStarts`); the code run after it, cut and mapped field by field, is a `Spec.Run`; 1a's claim at every `transact` instruction; every other step allowed (`SplitRun.others`); or the program is not initialized | code run (premise); `TransactAssumptionsInRun` (`TransactAssumptions` per `transact` instruction), `SameRentInRun` (asm) | `connection_nonvacuous`, `donation_nonvacuous`, `admin_change_nonvacuous` |
+| `run_sound` | the code run after `initialize`, mapped, is a spec run started by `initialize` (`InitializeStarts`), with 1a's claim at every `transact` instruction and every other step allowed; or the program is not initialized | code run (premise); `TransactAssumptionsInRun` (`TransactAssumptions` per `transact` instruction), `SameRentInRun` (asm) | `connection_nonvacuous`, `donation_nonvacuous`, `admin_change_nonvacuous` |
 | `transact_complete_except_L1_A0` | what the spec allows, `step` accepts, ending in the spec's `transactEffects` | code run, program initialized, `AccountsListed` (premise); `CryptoSucceeds`, `RuntimeFacts`, `PdasOnlyByProgram`, `SameRent` (asm); `SignerIsPlain` (design); not L1, A0 (finding) | `transact_complete_nonvacuous` |
-| `run_complete_except_L1_A0` | every spec run is a code run under the same map (up to its last spec transaction), with `initialize` starting it; the spec's `transact` at every `transact` instruction; every other step allowed (`SplitRun.others`) | the deployment's pool (premise); `CryptoSucceeds`, `RuntimeFacts` (asm); no L1, A0 (finding) | `run_complete_nonvacuous` |
+| `run_complete_except_L1_A0` | every spec run is the mapped run of some code run, checked as in `run_sound` | the deployment's pool (premise); `CryptoSucceeds`, `RuntimeFacts` (asm); no L1, A0 (finding) | `run_complete_nonvacuous` |
 | G1a–d, G5a–b `_code` | the goal holds of the code run's spec run (`IsSpecRunOf`) | as `run_sound`; program initialized (premise) | `connection_nonvacuous`, `admin_change_nonvacuous` |
 | G2a, G4a–b `_code` | every accepted `transact` instruction and its states map, and the goal holds of them (`HoldsMapped`) | code run + accepted step (premise); `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
 | `honestSpendIsAccepted_code` (G3a) | an honest spend is accepted, or a hash break | as `transact_complete`; `tx` maps to the spec transaction (`toInputs? tx = some inputs`) and nothing changed since the spec run's last spec transaction (`toWorld? s = some r.final`) (premise); T1 (asm); `HonestSpend` (owner); `LimitsNotHit` (limit) | `liveness_code_nonvacuous` |
@@ -82,7 +83,6 @@ Details and recommendations: `FINDINGS.md`. Lean: `Findings.lean`.
 |---|---|---|
 | L1 | the code rejects `extAmt = 0`, the internal transfer the docs describe | excluded from completeness and G3a; counterexample `transact_complete_fails_for_internal_transfer` |
 | A0 | the code rejects a proof whose `proof_a` is 64 zero bytes (the syscalls read it as the identity; arkworks rejects it) | excluded from completeness, G3a, G3b; counterexample `transact_complete_fails_for_zero_proof_a` |
-| F7 | a root can be evicted (after about 50 transactions) before an honest proof lands | a limit on G3a (`rootKnown`) |
 
 Where the docs are silent, the spec adds rules marked ADDED MANUALLY; `REPORT_NOTES.md`
 ("Additions to the documentation") lists them as documentation the authors should add.

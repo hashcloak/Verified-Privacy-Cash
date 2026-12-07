@@ -177,7 +177,7 @@ every theorem is tagged with why it is fair to assume:
   - **A spend must use a recent root.** The tree keeps its last 100 roots, and each
     transaction adds two (one per output note), so a root expires after about 50
     transactions. G3a only covers spends whose root has not expired; an owner whose
-    proof is built on an expired root must rebuild it against a newer one (finding F7).
+    proof is built on an expired root must rebuild it against a newer one (by design).
 
 -/
 

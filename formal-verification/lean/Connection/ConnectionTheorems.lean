@@ -65,6 +65,14 @@ for every `transact` instruction the code accepts.
     from it to `sₙ`, each an event (a program instruction or an outside action) with the chain
     states just before and just after it.
   A hypothesis restricts an input only if it mentions it; none bounds `tx`'s values.
+- **Labels** say why each hypothesis is fair to assume. `[premise]`, `[owner]`, `[limit]` and
+  `[assumption Tn]` are the spec's (`Spec/Statements.lean`, "Where each hypothesis comes from");
+  the connection adds three:
+  - `[assumption]`: a fact about Solana, the libraries or the deployment that Lean cannot prove.
+    If it is false, the theorem says nothing.
+  - `[design]`: it excludes cases that Solana rejects, through a detail the spec does not model.
+  - `[finding]`: it excludes a difference between code and spec; `Findings.lean` proves the
+    theorem false without it.
 - **Non-vacuity** is in `NonVacuityStatements.lean`.
 
 ## Results
