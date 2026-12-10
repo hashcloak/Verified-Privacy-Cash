@@ -14,9 +14,10 @@ Its four methods are of two kinds:
   against) step by step: decode the point, negate it, encode it.
 
 The G1 definitions (`bn254_q`, `G1Affine`, `deserializeUncompressed`, `neg`,
-`toBytes`) and the shape of the syscall contracts are taken from
-Verified-Privacy-Cash's `code_model/hand_written/{Curve,SyscallContracts}.lean`,
-where each rule cites the arkworks / solana-bn254 source it comes from.
+`toBytes`) and the shape of the syscall contracts are carried over from the
+earlier `fv_*` model's hand-written trusted base (`Curve.lean`,
+`SyscallContracts.lean`; removed with that model), where each rule cites the
+arkworks / solana-bn254 source it comes from.
 -/
 import PrivacyCash.Model.Basic
 import Mathlib.Data.ZMod.Basic

@@ -121,8 +121,8 @@ assume they are not called.
 - Access control (`Model/Program.lean`): `update_deposit_limit` and
   `update_global_config` succeed only when signed by the authority stored in
   the tree or config they change.
-- **The Groth16 verifier** (`Proofs/Groth16.lean`, adapted from
-  `../lean/proofs/VerifyProof`): if the program's verifier accepts a proof,
+- **The Groth16 verifier** (`Proofs/Groth16.lean`, adapted from the earlier `fv_*`
+  model's verifier proof, now removed): if the program's verifier accepts a proof,
   its public inputs are below r and `e(-A, B) · e(vk_x, γ) · e(C, δ) · e(α, β) = 1`
   for the program's key, with A the point in `proof_a`. Along the way: the
   field-size check is the numeric comparison with r, the key's modulus
@@ -146,7 +146,9 @@ circuit, the verifying key or the `transact` scenarios change).
 
 ## Relation to `../lean/`
 
-`../lean/` is an earlier model (`fv_*` transcriptions of a copy of the program
-that is no longer in this repository, on another Aeneas revision). Its
-verifier proof (`proofs/VerifyProof`) is superseded by `Proofs/Groth16.lean`;
-its protocol specification (`Spec/`) is to be moved here.
+`../lean/` holds the hand-written protocol specification (`Spec/`), which imports only
+Mathlib and is independent of this model. The connection theorems relating the two are
+work in progress there; see `../REVIEWING.md`.
+
+The earlier `fv_*` code model and its verifier proofs lived under `../lean/` as well.
+They were superseded by this package and removed.

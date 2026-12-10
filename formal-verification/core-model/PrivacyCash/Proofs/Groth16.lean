@@ -14,10 +14,9 @@ missing range check, a wrong pairing layout.
 `groth16Sound_of_equation` then derives the model's `Groth16Sound` from
 Groth16 soundness for the program's key alone (`Groth16EquationSound`).
 
-Adapted from `formal-verification/lean/proofs/VerifyProof` (Verified Privacy
-Cash: the statement and the proof's structure), here proven about the code
-the program runs, with the field-size check and G1 negation proven rather
-than assumed.
+Adapted from the earlier `fv_*` model's verifier proof (removed with that model):
+the statement and the proof's structure, here proven about the code the program
+runs, with the field-size check and G1 negation proven rather than assumed.
 -/
 import PrivacyCash.Model.Bn254
 import PrivacyCash.Model.Field

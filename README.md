@@ -10,27 +10,26 @@ Lean 4 model of it, extracted from the real Rust source via
 
 Everything related to the model lives in [`formal-verification/`](formal-verification/):
 
-- `extract.sh` — the end-to-end pipeline: Rust → Charon (`.llbc`) → Aeneas → Lean.
-- `zkcash_model.llbc` — the extracted LLBC.
-- `lean/code_model/generated/` — the Lean model, written by Aeneas.
-- `lean/code_model/hand_written/` — the trusted base, written by hand.
-- `lean/Spec/` — hand-written proofs stated against that model.
-- `MODEL_REPORT.md` — what extracted, the technique, and what is still open.
+- `core-model/` — the Lean 4 model in use. The program's logic is extracted from the
+  fork's `zkcash_core` crate with Charon + Aeneas (`core-model/scripts/extract.sh`);
+  the Solana runtime, Anchor account handling and the cryptographic syscalls are
+  modelled by hand. See [`core-model/README.md`](formal-verification/core-model/README.md)
+  for what it covers, the checks that tie it to the real program, and the assumptions
+  the proofs rely on.
+- `lean/Spec/` — the hand-written protocol specification and its security goals,
+  independent of the code model (it imports only Mathlib). See
+  [`lean/Spec/README.md`](formal-verification/lean/Spec/README.md).
+- `conformance/` — the LiteSVM harness that runs the compiled program; it produces
+  the conformance traces checked by the model.
+- `REVIEWING.md` — how to review the specification and its connection to the code.
+- `FINDINGS.md`, `REPORT_NOTES.md` — findings and notes for the final report.
 
-Status:
+The earlier `fv_*` code model and its verifier proofs were removed; they are
+superseded by `core-model/`.
 
-- **`transact`** (the core deposit/withdrawal instruction) extracts and translates completely:
-  12/12 real functions transparent, 71/71 trusted primitives opaque, no errors and no
-  `sorry`/`admit` in the output. This is a *model* of the instruction — generated and
-  inspected, not yet proved against a specification.
-- **`check_public_amount`** is proved: `deposit_spec` and `withdrawal_spec` in
-  `lean/Spec/CheckPublicAmount.lean` cover both branches.
-
-Field arithmetic over `ark-bn254`'s `Fr` is abstracted behind a shim type (`FrShim`), because
-Charon cannot translate `ark-ff`'s const-generic `BigInt<N>` hierarchy. The trust boundaries
-this introduces are spelled out in `MODEL_REPORT.md`.
-
-Environment setup and reproduction steps are in [`SETUP.md`](SETUP.md).
+CI (`.github/workflows/formal-verification.yml`) runs the model's checks on every push
+and pull request. Environment setup and reproduction steps are in
+[`SETUP.md`](SETUP.md).
 
 ---
 

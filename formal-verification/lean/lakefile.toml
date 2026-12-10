@@ -3,8 +3,6 @@ defaultTargets = ["Spec"]
 
 # The code model is core-model (../core-model): it is the only Aeneas user, and it brings
 # Aeneas and Mathlib (the spec needs only Mathlib, at the same revision).
-# The old fv_* model (code_model/) and its verifier proofs (proofs/) are superseded by
-# core-model and no longer build on its Aeneas revision, so they are not built here.
 [[require]]
 name = "privacy_cash"
 path = "../core-model"
