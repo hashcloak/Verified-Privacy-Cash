@@ -83,15 +83,49 @@ non-vacuity) is kept in a few review files; helper lemmas live in `Proofs/` and 
 The build has no `sorry`, and the theorems use only Lean's standard axioms (`propext`,
 `Classical.choice`, `Quot.sound`).
 
-**Non-vacuity.** A theorem "if H then C" is true but says nothing if H can never hold, and Lean
-does not warn about it. So each theorem has a non-vacuity theorem: an example code run in which
-all its hypotheses hold. `connection_nonvacuous`, for instance, has a deposit and a withdrawal
-that spends the deposit's note. The examples check that the hypotheses, as written in Lean, can
-hold together; they use deliberately fake cryptography (constant or linear hashes, a trivial
-pairing), so they do not show the assumptions are true of the real system. That rests on the
-assumptions' meaning: each is meant to be true on chain, real transactions are accepted there, and
-the Code Model's conformance checks compare it with the validator. The counterexamples in
-`Findings.lean` need no such argument: they assume only a 64-bit `usize`.
+**Non-vacuity.** A theorem "if H then C" is true, but says nothing, if H can never hold, or holds
+only in a trivial case such as a run in which nothing happens. Lean warns about neither. So
+`Connection/NonVacuityStatements.lean` gives, for every connection theorem and every spec goal
+stated of the code, an example in which all its hypotheses hold together, on a run in which
+things happen. The spec's own goals need no separate examples: those of the code goals contain
+spec runs that meet the spec goals' hypotheses. The file's header explains why this set is enough.
+
+- *What the examples contain.* Together they contain every kind of step a run has: a deposit, a
+  withdrawal that spends the deposit's note, an outside payment into the pool
+  (`donation_nonvacuous`), and both kinds of admin change, the fee settings and the deposit limit
+  (`admin_change_nonvacuous`; the fee-settings change sets the withdrawal rate to its current
+  value, because the example's deposit was built for the default rates). Each example's `transact` instructions are accepted by the code and
+  map to spec transactions, so soundness's premise "the code accepts" is met, not only assumed.
+- *What they show.* The hypotheses, as written in Lean, do not contradict each other, and the
+  theorems apply to runs with real activity.
+- *What they do not show.* That the assumptions are true of the real system: that rests on each
+  assumption's justification, in its docstring, and on the Code Model's conformance checks against
+  the deployed program. Nor do they check the conclusions: a conclusion that always holds is
+  caught by reviewing the statements, and the counterexamples in `Findings.lean` show that the
+  completeness theorems can fail.
+- *Fake cryptography.* The examples use deliberately fake cryptography (constant or linear hashes,
+  a trivial pairing), so an example might meet a hypothesis only because of it. We checked every
+  such place (below): none hides a hypothesis that the real system could not meet.
+- *One example choice is enough.* The examples use one choice of amounts, fees and settings. More
+  are not needed: G3a and G3b already state that an honest transaction is accepted for every
+  choice, and the examples show that their owner-side hypotheses can be met.
+
+The counterexamples in `Findings.lean` need no such argument: they assume only a 64-bit `usize`.
+
+**Where the examples rely on fake cryptography.** An example could meet a hypothesis only because
+its cryptography is fake, while the real system never could. We checked each place where the
+examples' cryptography is fake (audit of 2026-12-09); each is either proved to hold for every hash
+function, guaranteed by a trusted assumption, or covered elsewhere:
+
+| What is fake | Hypotheses it makes easy | Why they also hold for the real system |
+|---|---|---|
+| `H2` constant (every Merkle path valid, every root 1) | the circuit's openings (`correctOpenings`), `RootIsPast`, a known root (`rootKnown`) | proved for every hash function: `merkle_paths_exist` (the real path is valid against the root, which is in the history); a root `0` needs an `H2` preimage of `0` (T2, a break in G3a) |
+| pairing always 1 (every proof verifies) | `validZKP`, `proofValid` | T1 (completeness): an honest prover's proof verifies |
+| `sha256` constant | the external data hash (`externalDataBound`) | the sender computes the hash from the external data, whatever `sha256` is |
+| `H1`, `H3`, `H4` linear | distinct nullifiers, fresh nullifiers, distinct notes | honest values differ unless the hash collides (T2; the theorems' breaks) |
+| toy address derivation | distinct nullifier addresses, `AccountsListed` | distinct unless an address collision (`AddressCollision`, `NullifierAddressCollision`) |
+| toy zero hashes (code) | `HashesAgree.zeroBytes` | the program's zero bytes are Poseidon's empty-subtree roots (the fork's `zero_bytes_are_empty_subtree_roots` test) |
+| groups `Unit` (code) | `PairingLaws`, `KeyG2Decodes` | BN254's pairing is bilinear; the key's points come from the trusted setup |
 
 ## How to interpret the results
 
@@ -165,9 +199,9 @@ can produce such a proof, `FINDINGS.md`).
   payer off the program's accounts; its other signers, and an admin change's signers, may be a
   program account. Those are PDAs and cannot sign. Covering more spec runs only makes completeness
   say more, so the spec has no rule against it.
-- *G3 for the code follows* (`honestSpendIsAccepted_code`, `adminsCannotLockWithdrawals_code`): an
-  honest `transact` instruction that meets completeness's hypotheses is accepted by `step`,
-  or a hash break occurs. Not covered: internal transfers (L1) and a change since the spec run's
+- *G3 for the code follows* (`honest_spend_is_accepted_code`,
+  `config_changes_cannot_lock_withdrawals_code`): an honest `transact` instruction that meets
+  completeness's hypotheses is accepted by `step`, or a hash break occurs. Not covered: internal transfers (L1) and a change since the spec run's
   last spec transaction. "Accepted" means by the Code Model, which leaves out some of Solana's
   rejections (`core-model/README.md`).
 

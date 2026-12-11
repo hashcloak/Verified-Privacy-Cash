@@ -374,28 +374,6 @@ section
 variable [Spec.PoseidonHashes] [Spec.Sha] {G1 G2 GT : Type} [AddCommGroup G1] [Inhabited G2]
   [Module Spec.F G1] [CommGroup GT]
 
-/-- For an accepted `transact` instruction from a state a code run reached, a claim about the
-    total maps is the claim about the partial maps (`HoldsMapped`). -/
-theorem holdsMapped_of {d : Deployment} {rent : Nat → U64} (hpid : d.programId ≠ systemProgram)
-    (hashes : HashesAgree d) {s s' : State} {tx : TxEnv} {a : TransactAccounts}
-    {proof : zkcash_core.transact.Proof} {extAmount : I64} {fee : U64} {out1 out2 : Slice U8}
-    {events : List CommitmentData} (reachable : Reachable d s)
-    (hstep : Run d s [.program tx (.transact a proof extAmount fee out1 out2) events] s')
-    {P : Spec.TxInputs → Spec.World → Spec.World → Prop}
-    (h : P (toInputs ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩) (toWorld d rent s)
-      (toWorld d rent s')) :
-    HoldsMapped d rent ⟨⟨tx.signers⟩, a, ⟨proof, extAmount, fee, out1, out2⟩⟩ s s' P := by
-  have ⟨hs, _⟩ := Run.single_inv hstep
-  have ⟨_, _, hgen, hrun⟩ := reachable
-  have wf := wf_reachable hgen hrun hpid hashes
-  obtain ⟨hi, hcan⟩ := transact_maps wf hs
-  have wf' := wf_step hashes.poseidon_canonical hashes.zeroBytes_canonical wf hs
-  have hi' := transact_initialized wf hi hs
-  unfold HoldsMapped
-  rw [toInputs?_of_canonical _ hcan, toWorld?_of_initialized rent wf hi,
-    toWorld?_of_initialized rent wf' hi']
-  exact h
-
 /-- **1a (proof):** `transact_sound_total_of` with the partial maps: in a state a code run
     reached, an accepted `transact` instruction and the states around it all map. -/
 theorem transact_sound_of {d : Deployment} {rent : Nat → U64} {tx : TransactTx}

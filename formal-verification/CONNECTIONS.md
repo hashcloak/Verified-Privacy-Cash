@@ -68,12 +68,13 @@ spec counterpart); every claim includes that the maps it uses succeed.
 | `transact_complete_except_L1_A0` | what the spec allows, `step` accepts, ending in the spec's `transactEffects` | code run, program initialized, `AccountsListed` (premise); `CryptoSucceeds`, `RuntimeFacts`, `PdasOnlyByProgram`, `SameRent` (asm); `SignerIsPlain` (design); not L1, A0 (finding) | `transact_complete_nonvacuous` |
 | `run_complete_except_L1_A0` | every spec run is the mapped run of some code run, checked as in `run_sound` | the deployment's pool (premise); `CryptoSucceeds`, `RuntimeFacts` (asm); no L1, A0 (finding) | `run_complete_nonvacuous` |
 | G1a–d, G5a–b `_code` | the goal holds of the code run's spec run (`IsSpecRunOf`) | as `run_sound`; program initialized (premise) | `connection_nonvacuous`, `admin_change_nonvacuous` |
-| G2a, G4a–b `_code` | every accepted `transact` instruction and its states map, and the goal holds of them (`HoldsMapped`) | code run + accepted step (premise); `TransactAssumptions`, `SameRent` (asm) | `transact_sound_nonvacuous` |
-| `honestSpendIsAccepted_code` (G3a) | an honest spend is accepted, or a hash break | as `transact_complete`; `tx` maps to the spec transaction (`toInputs? tx = some inputs`) and nothing changed since the spec run's last spec transaction (`toWorld? s = some r.final`) (premise); T1 (asm); `HonestSpend` (owner); `LimitsNotHit` (limit) | `liveness_code_nonvacuous` |
-| `adminsCannotLockWithdrawals_code` (G3b) | a withdrawal of `spentAmt ≥ 2` exists, half reaches the recipient, and is accepted | as G3a; no L1 (cannot arise); fewer limits | `liveness_code_nonvacuous` |
+| G2a, G4a–b `_code` | every accepted `transact` instruction and its states map, and the goal holds of them (`MapsToSpec`) | as `transact_sound`; accepted step (premise) | `transact_sound_nonvacuous` |
+| `honest_spend_is_accepted_code` (G3a) | the code run maps to a spec run, and if nothing happened after its last `transact`, `step` accepts the honest owner's instruction `tx`, or a hash break or collision | as `run_sound` for the code run; as `transact_complete`, L1 and A0 excluded, for `tx`; T1 (asm); `HonestSpend` (owner); `LimitsNotHit` (limit) | `liveness_code_nonvacuous` (not yet over a code run) |
+| `config_changes_cannot_lock_withdrawals_code` (G3b) | the code run maps to a spec run, and if nothing happened after its last `transact`, a withdrawal of `spentAmt ≥ 2` exists, half reaches the recipient, and `step` accepts an honest instruction using it | as G3a; no L1 (cannot arise); fewer limits | `liveness_code_nonvacuous` (not yet over a code run) |
 
 The completeness and G3 non-vacuity statements take a 64-bit `usize` (unprovable in Lean). The
-build has no `sorry`; check axioms with `#print axioms` (`REVIEWING.md`).
+examples use fake cryptography; why that hides no hypothesis: `REPORT_NOTES.md`, "Non-vacuity".
+The build has no `sorry`; check axioms with `#print axioms` (`REVIEWING.md`).
 
 ## Findings
 

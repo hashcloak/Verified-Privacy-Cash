@@ -1868,28 +1868,6 @@ lemma natOfLE_natToBytesLE : ∀ (w n : ℕ), natOfLE (natToBytesLE w n) = n % 2
 
 omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
   [Deployment] in
-lemma natOfBE_reverse (l : Bytes) : natOfBE l.reverse = natOfLE l := by
-  unfold natOfBE natOfLE
-  rw [List.foldl_reverse]
-  congr 1
-  funext b acc; ring
-
-/-- HELPER (used by the non-vacuity checks): the canonical 32-byte big-endian encoding of a
-    field element. -/
-def encodeBE32 (x : F) : Bytes := (natToBytesLE 32 x.val).reverse
-
-omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
-  [Deployment] in
-lemma canonicalEncoding_encodeBE32 (x : F) : canonicalEncoding (encodeBE32 x) x := by
-  have hx : x.val < p := ZMod.val_lt x
-  have hp : p < 2^(8*32) := by norm_num [p]
-  have hv : natOfBE (encodeBE32 x) = x.val := by
-    rw [encodeBE32, natOfBE_reverse, natOfLE_natToBytesLE, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨by simp [encodeBE32, natToBytesLE_length], by rw [hv]; exact hx, ?_⟩
-  rw [hv]; exact ZMod.natCast_zmod_val x
-
-omit [PoseidonHashes] [Sha] [Groups] [AddCommGroup G1] [Module F G1] [CommGroup GT] [Pairing]
-  [Deployment] in
 lemma natToBytesLE_inj (w n m : ℕ) (hn : n < 2^(8*w)) (hm : m < 2^(8*w))
     (h : natToBytesLE w n = natToBytesLE w m) : n = m := by
   have := congrArg natOfLE h
@@ -2374,7 +2352,7 @@ lemma feeSufficient_of_amount_le_fee {c : config} {extAmt : ℤ} {f : ℕ}
   omega
 
 -- PROOF of G3b. Statement and explanation: `Spec/Statements.lean`.
-theorem admins_cannot_lock_withdrawals
+theorem config_changes_cannot_lock_withdrawals
     (params : InitParams)
     (r : Run (initWorld params)) (wit : ℕ → Witness) (hwit : r.WitnessesFor wit)
     (value : ℕ) (hvalue : 2 ≤ value) :

@@ -10,11 +10,11 @@ only Mathlib. The files, in order:
   assumptions.
   Start here ("How to review" at its top).
 - `Proofs.lean`: lemmas and proofs (not for review).
-- `NonVacuitySetting.lean`, `NonVacuityStatements.lean`: review surface of the checks on examples
-  that the hypotheses can hold (the example setting, and the statements).
-- `NonVacuityProofs.lean`: their proofs (not for review).
 - `Axioms.lean`: machine check that no theorem uses `sorry` or an extra axiom.
 - `written_spec.md`: the protocol in prose (not yet aligned with the Lean spec).
+
+That the goals' hypotheses can hold is shown on the code's example runs, in
+`../Connection/NonVacuityStatements.lean`.
 
 Build from `formal-verification/`:
 

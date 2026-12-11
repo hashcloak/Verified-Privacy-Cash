@@ -89,7 +89,8 @@ also ask: could it exclude a case an attacker can reach? That would hide a bug.
   `Spec.Goals.NoDoubleSpend …`), not a property rewritten for the code, which could be weaker. Its
   hypotheses are those of the connection theorem it follows from (`CONNECTIONS.md`, "Theorems").
 
-**`NonVacuityStatements.lean`, and the non-vacuity theorems in `CodeModelStatements.lean`**
+**`NonVacuityStatements.lean`**
+- The table in the header lists every connection theorem and every `…_code` goal.
 - The conjuncts are exactly the hypotheses of the theorem covered, none dropped or weakened.
 
 **`Findings.lean`**

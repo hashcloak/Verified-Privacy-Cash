@@ -105,9 +105,9 @@ hypotheses, one field per hypothesis, with the label and comment it had as a bin
 hypotheses every theorem shares (`ProgramNotSystem`, `PairingLaws`, `HashesAgree`) are stated
 once, as the section variables of `ConnectionTheorems.lean`. The theorem's inputs (`d`, `rent`,
 `C`, the instruction, the states) are the structure's parameters; the findings' exclusions (L1,
-A0) stay on the theorems. The statements about example code runs
-(`NonVacuityStatements.lean`, `Findings.lean`, `CodeModelStatements.lean`) claim the same
-structures and the shared hypotheses, so they claim exactly the theorems' hypotheses. -/
+A0) stay on the theorems. The statements about example code runs (`NonVacuityStatements.lean`,
+`Findings.lean`) and the goals for the code (`CodeModelStatements.lean`) take the same structures
+and the shared hypotheses, so they claim exactly the theorems' hypotheses. -/
 
 section
 variable {G1 G2 GT : Type} [AddCommGroup G1] [Module Spec.F G1] [Inhabited G2] [CommGroup GT]

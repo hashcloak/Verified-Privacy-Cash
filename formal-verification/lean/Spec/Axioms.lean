@@ -1,10 +1,9 @@
-import Spec.NonVacuityStatements
+import Spec.Statements
 
 /-! # Axiom check
 
-For every theorem in `Spec/Statements.lean` and `Spec/NonVacuityStatements.lean`, the axioms
-it depends on. `#guard_msgs` makes
-the build fail if the list changes: a `sorry` would show up as `sorryAx`, an extra axiom by
+For every theorem in `Spec/Statements.lean`, the axioms it depends on. `#guard_msgs` makes the
+build fail if the list changes: a `sorry` would show up as `sorryAx`, an extra axiom by
 its name. The only axioms are Lean's standard three (`propext`, `Classical.choice`,
 `Quot.sound`). So a successful build of this file means no theorem relies on anything else,
 without reading the proofs. -/
@@ -30,8 +29,8 @@ without reading the proofs. -/
 /-- info: 'Spec.Goals.honest_spend_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spec.Goals.honest_spend_is_accepted
 
-/-- info: 'Spec.Goals.admins_cannot_lock_withdrawals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.admins_cannot_lock_withdrawals
+/-- info: 'Spec.Goals.config_changes_cannot_lock_withdrawals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Spec.Goals.config_changes_cannot_lock_withdrawals
 
 /-- info: 'Spec.Goals.only_signers_pay' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spec.Goals.only_signers_pay
@@ -44,22 +43,4 @@ without reading the proofs. -/
 
 /-- info: 'Spec.Goals.admin_powers_limited' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spec.Goals.admin_powers_limited
-
-/-- info: 'Spec.Goals.NonVacuous.nonvacuous_spend' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.NonVacuous.nonvacuous_spend
-
-/-- info: 'Spec.Goals.NonVacuous.nonvacuous_G3_hypotheses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.NonVacuous.nonvacuous_G3_hypotheses
-
-/-- info: 'Spec.Goals.NonVacuous.nonvacuous_G3b_hypotheses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.NonVacuous.nonvacuous_G3b_hypotheses
-
-/-- info: 'Spec.Goals.NonVacuous.nonvacuous_G4_hypotheses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.NonVacuous.nonvacuous_G4_hypotheses
-
-/-- info: 'Spec.Goals.NonVacuous.nonvacuous_G2a_hypotheses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.NonVacuous.nonvacuous_G2a_hypotheses
-
-/-- info: 'Spec.Goals.NonVacuous.nonvacuous_G2b_hypotheses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Spec.Goals.NonVacuous.nonvacuous_G2b_hypotheses
 

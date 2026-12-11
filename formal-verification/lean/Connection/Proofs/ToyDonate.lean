@@ -32,14 +32,14 @@ theorem toy_donation_env {s₁ : State} {token : admin.TreeTokenAccount}
 
 /-- **The hypotheses of `run_sound` hold with a donation inside the run.** The code run
     `initialize`, a donation of 1 lamport to the pool, deposit satisfies every hypothesis of
-    `run_sound`, and every spec run of it counts 1 lamport as donated. -/
+    `run_sound` and initializes the pool, and every spec run of it counts 1 lamport as donated. -/
 theorem toy_donation_nonvacuous :
     ∃ (s₀ s : State) (steps : List RunStep),
       Genesis deployment.programId s₀ ∧ CodeRun deployment s₀ steps s ∧ ProgramNotSystem deployment ∧
       PairingLaws contracts.e ∧ HashesAgree deployment ∧
       TransactAssumptionsInRun deployment steps ∧
       ¬ AddressCollision deployment (proofsIn steps) ∧
-      SameRentInRun rent steps ∧ (∃ step ∈ steps, step.event = .env) ∧
+      SameRentInRun rent steps ∧ (∃ step ∈ steps, step.event = .env) ∧ Initialized deployment s ∧
       ∀ (params : Spec.InitParams) (r : Spec.Run (Spec.initWorld params)),
         r.IsSpecRunOf deployment rent steps → r.donated = 1 := by
   obtain ⟨s₁, tree, token, config, hinit, hT, hK, hC, hP, hO, hshape, hroots, hsubs, hT0, hTn, hTb, hTm,
@@ -74,12 +74,18 @@ theorem toy_donation_nonvacuous :
     hshape hroots hsubs hT0 hTn hTb (hTm ▸ default_limit_ge2) hkb hcb hdr hwr hmr
   -- the facts the deposit needs, from the toy deposit after `initialize`
   obtain ⟨-, -, -, -, -, -, -, -, depAssumptions, depAddressesDiffer, -⟩ := toy_run
+  -- the pool stays initialized
+  obtain ⟨hi₁, -⟩ := init_between (rent := rent) (singleton_pdas_distinct_of _ _ _ toy_fixed_addresses)
+    hpid rfl (toyTx_rentPositive _ rfl) (fun k h => toyGenesis k h.1) toyHashesAgree.zeroBytes_agree hinit
+  have wf₁d := wf_reachable toyGenesis (.program h1 toyTx_rentPositive (.env henv (.nil _))) hpid
+    toyHashesAgree
+  have hi₂ := transact_initialized wf₁d (env_initialized henv hi₁) h2
   refine ⟨toyS0, s₂, _, toyGenesis, .program h1 toyTx_rentPositive (.env henv (.program h2 toyTx_rentPositive (.nil _))), toyProgramNotSystem, toyLaws,
     toyHashesAgree, RunFacts.toAssumptions ⟨toy_fixed_addresses, ?_⟩,
     toy_noCollision _ (by
       intro tx a proof ext fee out1 out2 em hm
       simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
-      rcases hm with h | h | h <;> cases h; simp), SameRentInRun.of_events ?_, ⟨_, List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl⟩, ?_⟩
+      rcases hm with h | h | h <;> cases h; simp), SameRentInRun.of_events ?_, ⟨_, List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl⟩, hi₂, ?_⟩
   · intro tx ix em hm
     simp only [eventsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with hev | hev | hev <;> cases hev

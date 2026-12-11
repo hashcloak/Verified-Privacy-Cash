@@ -75,8 +75,9 @@ owners withdraw, pay out correctly and keep its configuration; [ZC] does not cov
 **G3 Liveness.** Funds don't get stuck.
 - G3a: an honest owner's spend is accepted, unless a policy check or a limit (root window, tree
   capacity) blocks it.
-- G3b: admins can't lock withdrawals: whatever fee settings and deposit limit they choose, a
-  way to withdraw a note of at least 2 lamports exists, and at least half reaches the recipient.
+- G3b: admins can't lock withdrawals through the config: whatever fee settings and deposit limit
+  they choose, a way to withdraw a note of at least 2 lamports exists, and at least half reaches
+  the recipient. Other ways to pause withdrawals, such as a program upgrade, are not covered.
 
 **G4 Correct public payouts.** Public SOL moves only as those involved agreed.
 - G4a: only accounts that signed pay, and at most what they agreed to.
@@ -96,8 +97,10 @@ which the connection states of the code.
 1. This file: the goals, the trusted assumptions, and for each goal its property and theorem.
 2. The definitions they use: `Spec/Vocabulary.lean` (runs, notes, breaks, the pieces of
    G3a) and `Spec/Spec.lean` (state, `transact` and its preconditions, `initWorld`).
-3. The non-vacuity statements at the end: the hypotheses can hold.
-4. `Spec/Axioms.lean`: the build fails if any theorem uses `sorry` or an extra axiom.
+3. `Spec/Axioms.lean`: the build fails if any theorem uses `sorry` or an extra axiom.
+
+That the goals' hypotheses can hold is shown on the code's example runs
+(`Connection/NonVacuityStatements.lean`).
 
 ## How the theorems are stated
 
@@ -556,7 +559,7 @@ def WayIsAccepted {w0 : World} (r : Run w0) (wit : ℕ → Witness) (spentAmt pa
 /-- **G3b.** After any run, with any admin changes, a way to withdraw notes worth `spentAmt`
     lamports exists, at least half of `spentAmt` (rounded down) reaches the recipient, and an
     honest transaction using that way is accepted (`WayIsAccepted`). -/
-theorem admins_cannot_lock_withdrawals
+theorem config_changes_cannot_lock_withdrawals
     (params : InitParams)                                  -- [premise] the parameters the pool is initialized with
     (r : Run (initWorld params))                           -- [attacker] any valid history, with
                                                            --   any admin changes
@@ -568,7 +571,7 @@ theorem admins_cannot_lock_withdrawals
       ∧ spentAmt / 2 ≤ payout
       ∧ WayIsAccepted r wit spentAmt payout fee :=
   let ⟨payout, fee, h0, hsum, hfee, hhalf, hacc⟩ :=
-    Spec.admins_cannot_lock_withdrawals params r wit hwit spentAmt hSpentAmt
+    Spec.config_changes_cannot_lock_withdrawals params r wit hwit spentAmt hSpentAmt
   ⟨payout, fee, ⟨h0, hsum, hfee⟩, hhalf,
     fun inputs witness k hH _ hA hF hW hR hB => hacc inputs witness k hH hA hF hW hR hB⟩
 

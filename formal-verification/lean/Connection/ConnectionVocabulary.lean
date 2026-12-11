@@ -199,9 +199,14 @@ structure InitializeStarts (d : CodeModel.Deployment) (rent : Nat → U64) (init
       run (`StartsFrom`). -/
   start : ∃ w, toWorld? d rent init.after = some w ∧ StartsFrom params w
 
-/-- `specRun.IsSpecRunOf d rent steps`: `specRun` is the code run `steps`, mapped: parts (1),
-    (2) and (3)(i) of `run_sound`'s spec-run case. It names the spec run that the `_code` goals
-    and the non-vacuity statements talk about. -/
+/-- `specRun.IsSpecRunOf d rent steps`: `specRun` is the code run `steps`, mapped into the spec.
+    It copies parts (1), (2) and (3)(i) of `run_sound`'s spec-run case:
+    - before `initialize`, only outside actions happen;
+    - `initialize` starts `specRun` (`InitializeStarts`);
+    - the rest of the code run, cut at its `transact` instructions, has `specRun`'s spec
+      transactions, worlds and changes between spec transactions.
+    No further checks are needed: as a `Spec.Run`, `specRun` already follows the spec's rules
+    (`step`, `allowed`), and these parts make its data the code run's, mapped. -/
 def _root_.Spec.Run.IsSpecRunOf {params : Spec.InitParams}
     (specRun : Spec.Run (Spec.initWorld params)) (d : CodeModel.Deployment) (rent : Nat → U64)
     (steps : List RunStep) : Prop :=
