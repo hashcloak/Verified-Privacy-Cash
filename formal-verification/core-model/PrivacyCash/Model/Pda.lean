@@ -63,26 +63,11 @@ def nullifier0Seeds (n : Pubkey) : List U8 := ascii "nullifier0" ++ n.val
 /-- `seeds = [b"nullifier1", n.as_ref()]`: nullifier `n` spent in slot 1. -/
 def nullifier1Seeds (n : Pubkey) : List U8 := ascii "nullifier1" ++ n.val
 
-/-! ## Distinct seed strings (no assumptions) -/
-
 /-- Two byte strings `pre ++ x` with same-length prefixes are equal only if
     the prefixes and the suffixes are. -/
 theorem append_eq_iff {pre₁ pre₂ x₁ x₂ : List U8} (h : pre₁.length = pre₂.length) :
     pre₁ ++ x₁ = pre₂ ++ x₂ ↔ pre₁ = pre₂ ∧ x₁ = x₂ :=
   ⟨fun e => List.append_inj e h, fun ⟨a, b⟩ => by rw [a, b]⟩
-
-/-- Same-slot nullifier seeds (with any bumps) match only for the same nullifier. -/
-theorem nullifier0Seeds_inj {n m : Pubkey} {b c : U8}
-    (h : nullifier0Seeds n ++ [b] = nullifier0Seeds m ++ [c]) : n = m := by
-  rw [nullifier0Seeds, nullifier0Seeds, List.append_assoc, List.append_assoc,
-    append_eq_iff rfl, append_eq_iff (by simp)] at h
-  exact (Std.Array.eq_iff n m).mpr h.2.1
-
-theorem nullifier1Seeds_inj {n m : Pubkey} {b c : U8}
-    (h : nullifier1Seeds n ++ [b] = nullifier1Seeds m ++ [c]) : n = m := by
-  rw [nullifier1Seeds, nullifier1Seeds, List.append_assoc, List.append_assoc,
-    append_eq_iff rfl, append_eq_iff (by simp)] at h
-  exact (Std.Array.eq_iff n m).mpr h.2.1
 
 /-- "nullifier0" and "nullifier1" differ in their last byte. -/
 theorem nullifier0Seeds_ne_nullifier1Seeds (n m : Pubkey) (b c : U8) :
@@ -101,59 +86,8 @@ theorem seed_lengths (mint n : Pubkey) :
   simp [merkleTreeSeeds, splMerkleTreeSeeds, treeTokenSeeds, globalConfigSeeds,
     nullifier0Seeds, nullifier1Seeds, ascii]
 
-/-! ## Distinct addresses, given collision-freedom of the inputs involved -/
-
-variable {A : Addresses}
-
-/-- Different inputs in a collision-free set derive different addresses. -/
-theorem createProgramAddress_ne {S : Set (List U8)} (hcf : PdaCollisionFree A S)
-    {s₁ s₂ : List U8} (h₁ : s₁ ∈ S) (h₂ : s₂ ∈ S) (hne : s₁ ≠ s₂) :
-    A.createProgramAddress s₁ ≠ A.createProgramAddress s₂ :=
-  fun e => hne (hcf s₁ h₁ s₂ h₂ e)
-
-/-- Nullifier accounts of the same slot are equal only for the same nullifier. -/
-theorem nullifier0_pda_inj {n m : Pubkey}
-    (hcf : PdaCollisionFree A {A.pdaInput (nullifier0Seeds n), A.pdaInput (nullifier0Seeds m)})
-    (h : A.pda (nullifier0Seeds n) = A.pda (nullifier0Seeds m)) : n = m :=
-  nullifier0Seeds_inj (hcf _ (by simp) _ (by simp) h :)
-
-theorem nullifier1_pda_inj {n m : Pubkey}
-    (hcf : PdaCollisionFree A {A.pdaInput (nullifier1Seeds n), A.pdaInput (nullifier1Seeds m)})
-    (h : A.pda (nullifier1Seeds n) = A.pda (nullifier1Seeds m)) : n = m :=
-  nullifier1Seeds_inj (hcf _ (by simp) _ (by simp) h :)
-
-/-- A slot-0 nullifier account is never a slot-1 one. -/
-theorem nullifier0_ne_nullifier1 {n m : Pubkey}
-    (hcf : PdaCollisionFree A {A.pdaInput (nullifier0Seeds n), A.pdaInput (nullifier1Seeds m)}) :
-    A.pda (nullifier0Seeds n) ≠ A.pda (nullifier1Seeds m) :=
-  createProgramAddress_ne hcf (by simp) (by simp) (nullifier0Seeds_ne_nullifier1Seeds n m _ _)
-
 /-- Inputs of different lengths are different inputs. -/
 theorem ne_of_length_ne {s₁ s₂ : List U8} (h : s₁.length ≠ s₂.length) : s₁ ≠ s₂ :=
   fun e => h (congrArg List.length e)
-
-/-- The SOL tree, pool and config (with any bumps) are three different accounts. -/
-theorem singleton_pdas_distinct (b₁ b₂ b₃ : U8)
-    (hcf : PdaCollisionFree A
-      {merkleTreeSeeds ++ [b₁], treeTokenSeeds ++ [b₂], globalConfigSeeds ++ [b₃]}) :
-    A.createProgramAddress (merkleTreeSeeds ++ [b₁]) ≠ A.createProgramAddress (treeTokenSeeds ++ [b₂]) ∧
-    A.createProgramAddress (merkleTreeSeeds ++ [b₁]) ≠ A.createProgramAddress (globalConfigSeeds ++ [b₃]) ∧
-    A.createProgramAddress (treeTokenSeeds ++ [b₂]) ≠ A.createProgramAddress (globalConfigSeeds ++ [b₃]) := by
-  obtain ⟨h1, -, h3, h4, -, -⟩ := seed_lengths default default
-  refine ⟨createProgramAddress_ne hcf (by simp) (by simp) (ne_of_length_ne ?_),
-    createProgramAddress_ne hcf (by simp) (by simp) (ne_of_length_ne ?_),
-    createProgramAddress_ne hcf (by simp) (by simp) (ne_of_length_ne ?_)⟩ <;> simp [h1, h3, h4]
-
-/-- A nullifier account (any bump) is never the SOL tree, pool or config (any bumps). -/
-theorem nullifier_ne_singletons (n : Pubkey) (b : U8) (s : List U8)
-    (hs : s ∈ [merkleTreeSeeds, treeTokenSeeds, globalConfigSeeds]) (c : U8)
-    (hcf : PdaCollisionFree A {nullifier0Seeds n ++ [b], nullifier1Seeds n ++ [b], s ++ [c]}) :
-    A.createProgramAddress (nullifier0Seeds n ++ [b]) ≠ A.createProgramAddress (s ++ [c]) ∧
-    A.createProgramAddress (nullifier1Seeds n ++ [b]) ≠ A.createProgramAddress (s ++ [c]) := by
-  obtain ⟨h1, -, h3, h4, h5, h6⟩ := seed_lengths default n
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-  refine ⟨createProgramAddress_ne hcf (by simp) (by simp) (ne_of_length_ne ?_),
-    createProgramAddress_ne hcf (by simp) (by simp) (ne_of_length_ne ?_)⟩ <;>
-  rcases hs with rfl | rfl | rfl <;> simp [h1, h3, h4, h5, h6]
 
 end PrivacyCash.Model

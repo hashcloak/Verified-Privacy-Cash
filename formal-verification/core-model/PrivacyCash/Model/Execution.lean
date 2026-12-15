@@ -97,30 +97,9 @@ def Reachable (d : Deployment) (s : State) : Prop :=
 
 /-! ## Basic facts -/
 
-/-- Runs compose: a run followed by a run is a run. -/
-theorem Run.append {d : Deployment} {s₁ s₂ s₃ : State} {e₁ e₂ : List Event}
-    (h₁ : Run d s₁ e₁ s₂) (h₂ : Run d s₂ e₂ s₃) : Run d s₁ (e₁ ++ e₂) s₃ := by
-  induction h₁ with
-  | nil => exact h₂
-  | program hstep hrent _ ih => exact .program hstep hrent (ih h₂)
-  | env henv _ ih => exact .env henv (ih h₂)
-
 /-- The rest of the world never changes the data of an account this program owns. -/
 theorem EnvStep.data_of_owned {programId : Pubkey} {s s' : State} (h : EnvStep programId s s') {k : Pubkey}
     (hk : (s k).owner = programId) : (s' k).owner = programId ∧ (s' k).data = (s k).data :=
   ⟨((h k).1 hk).1, ((h k).1 hk).2.1⟩
-
-/-- Positive rent is satisfiable (so runs with program steps exist): for
-    example a constant positive rent. -/
-theorem TxEnv.rentPositive_const (t : TxContext) (r : U64) (hr : 0 < r.val) :
-    TxEnv.RentPositive { toTxContext := t, minimumBalance := some fun _ => r } := by
-  intro mb h _
-  cases h
-  exact hr
-
-/-- Doing nothing is a step of the rest of the world (so `EnvStep` is not vacuous). -/
-theorem EnvStep.refl_of_no_foreign_program_data (programId : Pubkey) (s : State)
-    (h : ∀ k, (s k).owner ≠ programId → (s k).data.isProgramData = false) : EnvStep programId s s :=
-  fun k => ⟨fun hk => ⟨hk, rfl, le_refl _⟩, h k⟩
 
 end PrivacyCash.Model

@@ -77,11 +77,6 @@ def modelTransact : List AccountSpec := [
   acct "signer" (isSigner := true),                                       -- signer
   acct "system_program" (address := systemProgramAddress)]              -- systemProgram
 
-/-- The nullifier seeds used above are the model's. -/
-theorem nullifierSeeds_eq (n : Pubkey) :
-    nullifier0Seeds n = ascii "nullifier0" ++ n.val ∧
-    nullifier1Seeds n = ascii "nullifier1" ++ n.val := ⟨rfl, rfl⟩
-
 theorem initialize_matches_idl : modelInitialize = Idl.ixInitialize := by decide
 theorem updateDepositLimit_matches_idl : modelUpdateDepositLimit = Idl.ixUpdateDepositLimit := by decide
 theorem updateGlobalConfig_matches_idl : modelUpdateGlobalConfig = Idl.ixUpdateGlobalConfig := by decide

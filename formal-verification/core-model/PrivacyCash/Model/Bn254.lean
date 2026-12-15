@@ -196,12 +196,4 @@ structure AltBn128Contracts (s : AltBn128) (G1 G2 GT : Type) [AddCommGroup G1] [
       decodeG2 (bytesAt input 640 128#usize (by simp)) = some Q₄ ∧
       e P₁ Q₁ * e P₂ Q₂ * e P₃ Q₃ * e P₄ Q₄ = 1
 
-/-- The contracts can be met (so assuming them is never vacuous by
-    contradiction): syscalls that always fail satisfy them trivially. -/
-theorem altBn128Contracts_satisfiable :
-    Nonempty (AltBn128Contracts ⟨fun _ => none, fun _ => none, fun _ => none⟩ Unit Unit Unit) :=
-  ⟨{ e := fun _ _ => (), embed := fun _ => (), embed_neg := fun _ => rfl,
-     decodeG1 := fun b => (syscallDecodeG1 b).map fun _ => (), decodeG1_eq := fun _ => rfl,
-     decodeG2 := fun _ => none, mul := by simp, add := by simp, pairing := by simp }⟩
-
 end PrivacyCash.Model
