@@ -1,5 +1,4 @@
 import PrivacyCash.Extracted.Funs
-import PrivacyCash.Proofs.MerkleTree
 import PrivacyCash.Proofs.FunsExternal
 import PrivacyCash.Proofs.G1
 import PrivacyCash.Proofs.Groth16
