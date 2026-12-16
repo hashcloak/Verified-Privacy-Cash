@@ -10,9 +10,7 @@ last one-byte seed, so the model takes the joined seed bytes, bump included.
 
 The derivation is a hash, so it is NOT injective (there are infinitely many
 seed strings and only 2^256 addresses). What we rely on is that nobody finds
-two seed strings with the same address. That is never an axiom here: theorems
-take `PdaCollisionFree S` as a hypothesis for the finitely many seed strings
-`S` they are about, which is true of SHA-256 on any real execution.
+two seed strings with the same address; that is never an axiom here.
 -/
 import PrivacyCash.Model.Basic
 open Aeneas Aeneas.Std
@@ -42,11 +40,6 @@ def Addresses.pdaInput (A : Addresses) (seeds : List U8) : List U8 := seeds ++ [
 
 /-- `find_program_address(seeds, program_id).0`: the canonical PDA of `seeds`. -/
 def Addresses.pda (A : Addresses) (seeds : List U8) : Pubkey := A.createProgramAddress (A.pdaInput seeds)
-
-/-- **Hypothesis (SHA-256 collision resistance, per execution):** no two of the
-    seed strings in `inputs` (bumps included) derive the same address. -/
-def PdaCollisionFree (A : Addresses) (inputs : Set (List U8)) : Prop :=
-  ∀ s₁ ∈ inputs, ∀ s₂ ∈ inputs, A.createProgramAddress s₁ = A.createProgramAddress s₂ → s₁ = s₂
 
 /-! ## The PDAs of Privacy Cash (seeds from `#[derive(Accounts)]` in lib.rs) -/
 

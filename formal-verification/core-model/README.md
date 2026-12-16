@@ -89,13 +89,9 @@ anyway. Accounts below their rent-exempt minimum but above 0 are not deleted
   derived from it, since the verifier is proven to check the equation;
 - the circuit (`circuits/transaction2.circom`) enforces the protocol's
   relation. Nothing here checks the circuit itself;
-- `PoseidonCollisionFree`, `ExtDataHashCollisionFree`, `PdaCollisionFree`:
-  no collisions among the inputs an execution uses;
 - `AltBn128Contracts`: what a successful `alt_bn128` syscall computes (scalar
   multiplication, addition, the four-pairing product), over abstract groups
-  that the syscall's concrete point decoding embeds into;
-- `ZeroBytesConsistent`: the empty-subtree roots chain (true of the program's
-  Poseidon; checked by the fork's `zero_bytes_are_empty_subtree_roots`).
+  that the syscall's concrete point decoding embeds into.
 
 No theorem relies on an axiom beyond Lean's standard `propext`,
 `Classical.choice` and `Quot.sound` (`Tests/Axioms.lean` checks every one).
