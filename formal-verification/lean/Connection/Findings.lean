@@ -13,8 +13,8 @@ others. Each finding has two theorems:
   transfer. A0: `proof_a` and `proof_c` are decoded differently on 64 zero bytes.
 
 Details and recommendations: `FINDINGS.md`. The evidence uses the example deployment
-(`Proofs/Toy.lean`), whose cryptography is fake; the `attribute` line sets the spec's hashes to
-the example's. -/
+(`Proofs/ExampleDeployment.lean`), whose cryptography is fake; the `attribute` line sets the
+spec's hashes to the example's. -/
 
 namespace Connection
 

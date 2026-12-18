@@ -534,7 +534,6 @@ def SplitRun.specWorlds? [Spec.PoseidonHashes] (split : SplitRun) (d : CodeModel
   -- `txs.length`)
   pure (if h : j < worlds.length then worlds[j] else worlds.getLast (List.cons_ne_nil _ _))
 
--- the issue is adminChangesOf? because it just filters. However, this does not ensure us we're covering everything of the run, and we should
 /-- `split.specUpdatedValues? d rent params j` (Code Model → spec): what changes between the spec
     run's world `j` and its spec transaction `j`: the balances and config right before the `j`-th
     `transact` instruction of `split` (`toWorld?`), and the admin changes before it

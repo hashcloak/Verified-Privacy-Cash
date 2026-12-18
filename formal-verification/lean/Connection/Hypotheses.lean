@@ -10,7 +10,7 @@ places:
 - about the code alone: `CodeModelAssumptions.lean`, and core-model's own (`core-model/README.md`);
 - linking the two: this file.
 
-First the links every theorem needs, then the premises only completeness needs, then each
+First the links every theorem needs, then what only completeness needs, then each
 connection theorem's own hypotheses, bundled into the one structure it takes.
 
 No code/spec difference and no Solana detail is excluded from `transact_sound` or
@@ -62,9 +62,9 @@ def SameRentInRun (rent : Nat → U64) (steps : List RunStep) : Prop :=
 These describe only the `transact` instruction as submitted.
 That Anchor's account checks then pass is proved, not assumed. -/
 
-/-- `AccountsListed d a proof` (premise): the `transact` instruction lists the right accounts:
-    the tree, the pool, the config, the four nullifier addresses of the proof's nullifiers, and
-    the System Program. Why a premise: a spec transaction has no account list, so the spec cannot
+/-- `AccountsListed d a proof` (assumption): the `transact` instruction lists the right
+    accounts: the tree, the pool, the config, the four nullifier addresses of the proof's
+    nullifiers, and the System Program. Why an assumption: a spec transaction has no account list, so the spec cannot
     require the right one. Nothing is lost: Anchor rejects a `transact` instruction that lists
     any other account. -/
 structure AccountsListed (d : CodeModel.Deployment) (a : CodeModel.TransactAccounts)
@@ -162,7 +162,7 @@ structure TransactCompleteHypotheses (d : CodeModel.Deployment) (rent : Nat → 
   initialized : Initialized d oldState
   /-- [premise] A code run reached `oldState`, starting where the program owns no account. -/
   reachable : CodeModel.Reachable d oldState
-  /-- [premise] The right accounts are listed in the instruction's account slots. -/
+  /-- [assumption] The right accounts are listed in the instruction's account slots. -/
   accounts : AccountsListed d tx.accounts tx.args.proof
 
 /-- `RunCompleteHypotheses d rent C params`: the hypotheses of `run_complete_except_L1_A0` for

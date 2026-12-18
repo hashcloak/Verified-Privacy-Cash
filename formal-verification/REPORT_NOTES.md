@@ -83,49 +83,54 @@ non-vacuity) is kept in a few review files; helper lemmas live in `Proofs/` and 
 The build has no `sorry`, and the theorems use only Lean's standard axioms (`propext`,
 `Classical.choice`, `Quot.sound`).
 
-**Non-vacuity.** A theorem "if H then C" is true, but says nothing, if H can never hold, or holds
-only in a trivial case such as a run in which nothing happens. Lean warns about neither. So
-`Connection/NonVacuityStatements.lean` gives, for every connection theorem and every spec goal
-stated of the code, an example in which all its hypotheses hold together, on a run in which
-things happen. The spec's own goals need no separate examples: those of the code goals contain
-spec runs that meet the spec goals' hypotheses. The file's header explains why this set is enough.
+**Non-vacuity.** A theorem "if H then C" says nothing when H can never hold, and Lean gives no
+warning. `Connection/NonVacuityStatements.lean` shows, for every theorem with hypotheses on the
+review surface, that its hypotheses can all hold: honestly (no hash or address collision, so the
+real conclusion is reached), in the cases listed for the example code run, and in the attack
+scenarios the goals are about. This is non-vacuity in the classical sense: an example per theorem
+where all its hypotheses hold, including the hypotheses inside a goal's conclusion.
 
-- *What the examples contain.* Together they contain every kind of step a run has: a deposit, a
-  withdrawal that spends the deposit's note, an outside payment into the pool
-  (`donation_nonvacuous`), and both kinds of admin change, the fee settings and the deposit limit
-  (`admin_change_nonvacuous`; the fee-settings change sets the withdrawal rate to its current
-  value, because the example's deposit was built for the default rates). Each example's `transact` instructions are accepted by the code and
-  map to spec transactions, so soundness's premise "the code accepts" is met, not only assumed.
-- *What they show.* The hypotheses, as written in Lean, do not contradict each other, and the
-  theorems apply to runs with real activity.
-- *What they do not show.* That the assumptions are true of the real system: that rests on each
-  assumption's justification, in its docstring, and on the Code Model's conformance checks against
-  the deployed program. Nor do they check the conclusions: a conclusion that always holds is
+- *What is assumed.* The spec's trusted assumptions T0–T3 and the connection's assumptions, each
+  true of the real system by its justification; that the Code Model is faithful; and that the
+  real hash functions have no collision, which Lean cannot prove of a concrete hash function.
+- *The examples.* A goal for the code takes the hypotheses of the connection theorem and the spec
+  goal it is proved from, so its example covers all three; the rest are claimed directly. Most
+  examples come from one example code run with every kind of step and the cases its table lists
+  (`NonVacuityStatements.lean`). Its `transact` instructions are accepted by the code, so
+  soundness's premise "the code accepts" is met, not only assumed.
+- *What they do not show.* That the hypotheses can hold in every branch of the spec's rules
+  (each side of an `if` or `∨`, each comparison at its bound, two values equal or different): a
+  theorem vacuous in one branch only would go unnoticed. Nor
+  that the assumptions are true of the real system: that rests on each assumption's
+  justification, in its docstring, and on the Code Model's conformance checks against the
+  deployed program. Nor do they check the conclusions: a conclusion that always holds is
   caught by reviewing the statements, and the counterexamples in `Findings.lean` show that the
   completeness theorems can fail.
-- *Fake cryptography.* The examples use deliberately fake cryptography (constant or linear hashes,
-  a trivial pairing), so an example might meet a hypothesis only because of it. We checked every
-  such place (below): none hides a hypothesis that the real system could not meet.
+- *Fake cryptography.* The examples use deliberately fake cryptography (linear hashes, a trivial
+  pairing), so an example might meet a hypothesis, or reach a conclusion, only because of it
+  (below). No break case holds on the examples.
 - *One example choice is enough.* The examples use one choice of amounts, fees and settings. More
   are not needed: G3a and G3b already state that an honest transaction is accepted for every
   choice, and the examples show that their owner-side hypotheses can be met.
+- *The word size.* Aeneas gives `usize` the width of Lean's platform word, which Lean leaves open
+  (32 or 64 bits, `System.Platform.numBits`), so the extracted code is modelled for both widths.
+  The theorems proved without a word size hold for both. Completeness, G3 for the code, the
+  findings' counterexamples and the non-vacuity statements for them assume a 64-bit `usize`,
+  which matches Solana's 64-bit SBF target but cannot be proved in Lean.
 
-The counterexamples in `Findings.lean` need no such argument: they assume only a 64-bit `usize`.
+The counterexamples in `Findings.lean` need no argument about real cases: they assume only the
+64-bit word size.
 
 **Where the examples rely on fake cryptography.** An example could meet a hypothesis only because
-its cryptography is fake, while the real system never could. We checked each place where the
-examples' cryptography is fake (audit of 2026-12-09); each is either proved to hold for every hash
-function, guaranteed by a trusted assumption, or covered elsewhere:
-
-| What is fake | Hypotheses it makes easy | Why they also hold for the real system |
-|---|---|---|
-| `H2` constant (every Merkle path valid, every root 1) | the circuit's openings (`correctOpenings`), `RootIsPast`, a known root (`rootKnown`) | proved for every hash function: `merkle_paths_exist` (the real path is valid against the root, which is in the history); a root `0` needs an `H2` preimage of `0` (T2, a break in G3a) |
-| pairing always 1 (every proof verifies) | `validZKP`, `proofValid` | T1 (completeness): an honest prover's proof verifies |
-| `sha256` constant | the external data hash (`externalDataBound`) | the sender computes the hash from the external data, whatever `sha256` is |
-| `H1`, `H3`, `H4` linear | distinct nullifiers, fresh nullifiers, distinct notes | honest values differ unless the hash collides (T2; the theorems' breaks) |
-| toy address derivation | distinct nullifier addresses, `AccountsListed` | distinct unless an address collision (`AddressCollision`, `NullifierAddressCollision`) |
-| toy zero hashes (code) | `HashesAgree.zeroBytes` | the program's zero bytes are Poseidon's empty-subtree roots (the fork's `zero_bytes_are_empty_subtree_roots` test) |
-| groups `Unit` (code) | `PairingLaws`, `KeyG2Decodes` | BN254's pairing is bilinear; the key's points come from the trusted setup |
+its cryptography is fake, while the real system never could, or reach a theorem's conclusion only
+through a break case its fake cryptography makes hold. The header of
+`Connection/NonVacuityStatements.lean` lists each fake (linear hashes, a trivial pairing, always
+decoding G2 points, a byte-sum SHA-256, a simplified address derivation). Whether the real
+cryptography meets the requirements a fake makes easy is not a non-vacuity question: it is each
+assumption's justification (`CONNECTIONS.md`, "What you must trust"), and for Merkle openings it
+is proved (`merkle_paths_exist`). That the real hashes have no collision is never proved: it is
+T2, or the theorems' break cases. The statements claim that no break holds on the examples, and
+Lean checks it.
 
 ## How to interpret the results
 

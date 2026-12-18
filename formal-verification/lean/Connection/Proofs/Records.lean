@@ -633,6 +633,16 @@ theorem _root_.Spec.Run.IsSpecRunOf.updatedValues_eq (h : r.IsSpecRunOf d rent s
     hpre hst.isInitialize).2.2.1 j (by rw [← SplitRun.specTxs?_eq_some htx]; exact hj)
   rw [SplitRun.specUpdatedValues?_eq_some (huv j), h]
 
+/-- The spec run's world `j`, up to its last transaction, is the code run's world after its `j`-th
+    `transact` instruction (`worldAfterTransacts`). -/
+theorem _root_.Spec.Run.IsSpecRunOf.ws_eq (h : r.IsSpecRunOf d rent steps) (j : ℕ)
+    (hj : j ≤ r.txs.length) :
+    r.ws j = worldAfterTransacts d rent (Spec.initWorld params) steps j := by
+  obtain ⟨_, init, _, hs, hpre, hst, htx, hws, -⟩ := h
+  have h := (walkData_eq (d := d) (rent := rent) (params := params) init.after hs
+    hpre hst.isInitialize).2.1 j (by rw [← SplitRun.specTxs?_eq_some htx]; exact hj)
+  rw [SplitRun.specWorlds?_eq_some (hws j), h]
+
 end
 
 end Connection

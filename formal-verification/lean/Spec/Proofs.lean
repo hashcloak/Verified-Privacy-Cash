@@ -599,7 +599,6 @@ lemma treeHash_zero (cs : List F) : ∀ (h idx : ℕ), cs.length ≤ idx * 2^h �
         level 1:     0     1         2     3      ← 3 is on leaf 6's path; its sibling is 2
                     / \   / \       / \   / \
         level 0:   0   1 2   3     4   5 6   7 -/
--- E: ok
 def siblingIdx (k h : ℕ) : ℕ := if Nat.testBit k h then k >>> h - 1 else k >>> h + 1
 
 /-- `canonicalOpening cs k`: the real Merkle path of leaf `k` in the tree with leaves `cs`:

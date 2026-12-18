@@ -17,7 +17,8 @@ or `lean/Connection/Proofs/`.
    `CodeModelAssumptions.lean`) and break (`AddressCollision.lean`) where a statement first uses
    it; the theorems are only as meaningful as these.
 3. **The spec's goals stated of the code**: `CodeModelStatements.lean`.
-4. **Non-vacuity**: `NonVacuityStatements.lean`.
+4. **Non-vacuity**: `NonVacuityStatements.lean`, looking up each claim it makes of the examples
+   in `NonVacuityVocabulary.lean`.
 5. **Findings**: `Findings.lean`, the differences found (L1, A0).
 6. **What the theorems trust in the Code Model** (below), then **build** (below).
 
@@ -90,8 +91,17 @@ also ask: could it exclude a case an attacker can reach? That would hide a bug.
   hypotheses are those of the connection theorem it follows from (`CONNECTIONS.md`, "Theorems").
 
 **`NonVacuityStatements.lean`**
-- The table in the header lists every connection theorem and every `…_code` goal.
-- The conjuncts are exactly the hypotheses of the theorem covered, none dropped or weakened.
+- The table in the header covers every connection theorem, every `…_code` goal and every spec
+  goal: claimed directly, or covered through a `…_code` goal.
+- The `example` after each statement applies every theorem its row names, including the
+  hypotheses inside a goal's conclusion, on the theorem's own spec run.
+- Each statement claims that none of its theorems' break cases holds on the example, so the
+  example reaches the honest case.
+- Each case in the example code run's table is a field of `EveryKindOfStep` or `ExampleCases`
+  (`NonVacuityVocabulary.lean`).
+- The header says what the file does not show: the examples reach the branches listed, not
+  every branch of the hypotheses.
+- Every claim about an example in a docstring or the table is in the statement itself.
 
 **`Findings.lean`**
 - In each counterexample, the spec allows the transaction and the code rejects it.

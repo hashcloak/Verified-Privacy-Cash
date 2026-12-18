@@ -180,7 +180,9 @@ end
     address to sign. A derived address has no private key; it signs only when the program that
     derives it calls `invoke_signed` with its seeds. So only the program creates accounts there,
     and it assigns each to itself (Anchor's `init`). Anyone else can only send lamports there
-    (`transfer` needs no signature from the recipient). -/
+    (`transfer` needs no signature from the recipient). It is assumed per chain state because the
+    Code Model's `Genesis` and `EnvStep` do not rule out other accounts at derived addresses, so
+    it cannot be proved from a code run. -/
 def PdasOnlyByProgram (d : CodeModel.Deployment) (s : CodeModel.State) : Prop :=
   ∀ seeds, ((s (d.pda seeds)).owner = d.programId ∧ (s (d.pda seeds)).data.isProgramData = true) ∨
     CodeModel.Initializable s (d.pda seeds)
