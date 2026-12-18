@@ -95,11 +95,4 @@ inductive Run (d : Deployment) : State → List Event → State → Prop where
 def Reachable (d : Deployment) (s : State) : Prop :=
   ∃ s₀ events, Genesis d.programId s₀ ∧ Run d s₀ events s
 
-/-! ## Basic facts -/
-
-/-- The rest of the world never changes the data of an account this program owns. -/
-theorem EnvStep.data_of_owned {programId : Pubkey} {s s' : State} (h : EnvStep programId s s') {k : Pubkey}
-    (hk : (s k).owner = programId) : (s' k).owner = programId ∧ (s' k).data = (s k).data :=
-  ⟨((h k).1 hk).1, ((h k).1 hk).2.1⟩
-
 end PrivacyCash.Model

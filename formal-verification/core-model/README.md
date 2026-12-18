@@ -37,7 +37,7 @@ planting bugs.
 
 | Check | What it compares | Run by |
 |---|---|---|
-| `Model/IdlCheck.lean` (theorems) | each instruction's accounts: order, signers, fixed addresses, PDA seeds, `has_one`; the event's fields | `lake build` |
+| `Proofs/IdlCheck.lean` (theorems; fixtures in `Model/IdlCheck.lean`) | each instruction's accounts: order, signers, fixed addresses, PDA seeds, `has_one`; the event's fields | `lake build` |
 | `Model/InterfaceCheck.lean` (build-time meta-program) | instruction arguments, account data layouts, `Proof`, error codes: read from the model's own definitions | `lake build` |
 | `scripts/check_idl.sh` | the fork's IDL is byte-identical to upstream's; `Model/Idl.lean` is generated from it and current | script |
 | `Tests/Conformance.lean` (traces: `Tests/ConformanceTraces.lean`, generated) | **the model's `step` against the compiled program** (mainnet build, in LiteSVM): 220 scenarios: each Anchor check of each admin account, argument boundaries, `init` funding paths, 150 random admin scenarios, and `transact` with real Groth16 proofs: deposits (with and without a fee, at the deposit limit), withdrawals, double spends, the solvency thresholds of withdrawals and of deposit fees (including a pool between withdraw + fee + rent(0) and + rent(41)), recipients that alias the fee recipient, the signer or the pool, a full tree and a wrapping root history. This is the only check of the handler's wiring (which accounts `transact` is given, in which order): the model's `step` writes that call by hand | `lake build`; traces from `scripts/check_conformance.sh` |
@@ -114,7 +114,7 @@ assume they are not called.
 
 - **L1** (`Proofs/Ownership.lean`): once the program owns an account it owns
   it forever, along any execution.
-- Access control (`Model/Program.lean`): `update_deposit_limit` and
+- Access control (`Proofs/Program.lean`): `update_deposit_limit` and
   `update_global_config` succeed only when signed by the authority stored in
   the tree or config they change.
 - **The Groth16 verifier** (`Proofs/Groth16.lean`, adapted from the earlier `fv_*`

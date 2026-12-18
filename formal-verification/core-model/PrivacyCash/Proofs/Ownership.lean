@@ -4,15 +4,15 @@ forever: through every instruction of the program and everything the rest of
 the world can do.
 -/
 import PrivacyCash.Model.Execution
+import PrivacyCash.Model.Ownership
+import PrivacyCash.Proofs.Basic
+import PrivacyCash.Proofs.Execution
+import PrivacyCash.Proofs.Runtime
 open Aeneas Aeneas.Std
 
 namespace PrivacyCash.Model
 
 variable {programId : Pubkey}
-
-/-- Every account this program owns in `s`, it still owns in `s'`. -/
-def KeepsOwned (programId : Pubkey) (s s' : State) : Prop :=
-  ∀ k, (s k).owner = programId → (s' k).owner = programId
 
 theorem KeepsOwned.refl (s : State) : KeepsOwned programId s s := fun _ h => h
 

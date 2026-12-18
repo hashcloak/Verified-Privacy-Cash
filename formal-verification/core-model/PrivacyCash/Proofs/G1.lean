@@ -4,6 +4,7 @@ Facts about the concrete G1 encodings (Model/Bn254.lean): the extracted
 `negate_g1` returns gives the negation of the point it was given.
 -/
 import PrivacyCash.Model.Bn254
+import PrivacyCash.Proofs.Bn254
 open Aeneas Aeneas.Std Result
 
 namespace PrivacyCash.Proofs.G1
@@ -104,9 +105,6 @@ theorem leNat_append_single (l : List U8) (b : U8) :
   rw [leNat_foldr]
 
 /-- Byte `i` of `n`, little-endian. -/
-def byteAt (n i : Nat) : U8 := U8.ofNatCore (n / 256 ^ i % 256) (by
-  have : n / 256 ^ i % 256 < 256 := Nat.mod_lt _ (by norm_num)
-  simp only [UScalarTy.numBits]; omega)
 
 theorem byteAt_val (n i : Nat) : (byteAt n i).val = n / 256 ^ i % 256 := by
   simp [byteAt]
@@ -126,8 +124,6 @@ theorem leNat_leBytes32 (n : Nat) (h : n < 256 ^ 32) : leNatOfList (leBytes32 n)
   rw [leBytes32_eq, leNat_range, Nat.mod_eq_of_lt h]
 
 /-! ## Encoding then decoding a point gives it back -/
-
-instance : NeZero bn254BaseModulus := ⟨by decide⟩
 
 theorem q_lt : bn254BaseModulus < 2 ^ 254 := by decide
 

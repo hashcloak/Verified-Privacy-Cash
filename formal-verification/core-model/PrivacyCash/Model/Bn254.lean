@@ -32,6 +32,8 @@ namespace PrivacyCash.Model
 def bn254BaseModulus : Nat :=
   21888242871839275222246405745257275088696311157297823662689037894645226208583
 
+instance : NeZero bn254BaseModulus := ⟨by decide⟩
+
 /-- arkworks' `Affine<ark_bn254::g1::Config>`: two coordinates and the
     infinity flag. Not every value is on the curve; `deserializeUncompressed`
     only produces points that are (or the identity). -/
@@ -48,6 +50,11 @@ def leBytes32 (n : Nat) : List U8 :=
   (List.range 32).map fun i => U8.ofNatCore (n / 256 ^ i % 256) (by
     have : n / 256 ^ i % 256 < 256 := Nat.mod_lt _ (by norm_num)
     simp only [UScalarTy.numBits]; omega)
+
+/-- Byte `i` of `n`, little-endian. -/
+def byteAt (n i : Nat) : U8 := U8.ofNatCore (n / 256 ^ i % 256) (by
+  have : n / 256 ^ i % 256 < 256 := Nat.mod_lt _ (by norm_num)
+  simp only [UScalarTy.numBits]; omega)
 
 /-- `G1Affine::deserialize_with_mode(bytes, Compress::No, Validate::Yes)`
     (ark-ec 0.5.0, short_weierstrass): `x` is bytes 0..31 little-endian and
@@ -106,15 +113,12 @@ def negateG1 (proofA : Std.Array U8 64#usize) : Result (Option (Std.Array U8 64#
     arkworks' little-endian). -/
 def reverseHalves (l : List U8) : List U8 := (l.take 32).reverse ++ (l.drop 32).reverse
 
-theorem reverseHalves_length (b : Std.Array U8 64#usize) : (reverseHalves b.val).length = 64 := by
-  simp [reverseHalves]
-
 /-- How the syscalls decode a 64-byte big-endian G1 point (solana-bn254's
     `TryFrom<PodG1> for G1`): all-zero bytes are the identity; otherwise the
     halves are reversed and arkworks decodes and validates the point. -/
 def syscallDecodeG1 (b : Std.Array U8 64#usize) : Option G1Affine :=
   if b.val = List.replicate 64 0#u8 then some ⟨0, 0, true⟩
-  else deserializeUncompressed (Std.Array.from (reverseHalves b.val) (reverseHalves_length b))
+  else deserializeUncompressed (Std.Array.from (reverseHalves b.val) (by simp [reverseHalves]))
 
 /-! ## The `alt_bn128` syscalls -/
 

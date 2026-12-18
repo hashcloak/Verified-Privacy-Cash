@@ -1,8 +1,6 @@
 import PrivacyCash.Extracted.Funs
-import PrivacyCash.Proofs.FunsExternal
-import PrivacyCash.Proofs.G1
-import PrivacyCash.Proofs.Groth16
 import PrivacyCash.Model.Basic
+import PrivacyCash.Model.Ownership
 import PrivacyCash.Model.Pda
 import PrivacyCash.Model.Accounts
 import PrivacyCash.Model.Runtime
@@ -13,4 +11,15 @@ import PrivacyCash.Model.Program
 import PrivacyCash.Model.IdlCheck
 import PrivacyCash.Model.InterfaceCheck
 import PrivacyCash.Model.Execution
+import PrivacyCash.Proofs.Basic
+import PrivacyCash.Proofs.Pda
+import PrivacyCash.Proofs.Runtime
+import PrivacyCash.Proofs.Bn254
+import PrivacyCash.Proofs.Execution
+import PrivacyCash.Proofs.Program
+import PrivacyCash.Proofs.FunsExternal
+import PrivacyCash.Proofs.G1
+import PrivacyCash.Proofs.Groth16Defs
+import PrivacyCash.Proofs.Groth16
+import PrivacyCash.Proofs.IdlCheck
 import PrivacyCash.Proofs.Ownership
